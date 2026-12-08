@@ -371,10 +371,13 @@ sheetImg.onload = () => { try { buildSheet(); } catch (e) { console.warn('sprite
 sheetImg.onerror = () => console.warn(`${SHEET_SRC} not found — using procedural sprites`);
 sheetImg.src = SHEET_SRC;
 
-function sliceScaled(r, scale, filter) {
-  const k = (sheetImg.naturalWidth || 864) / 864;   // supports full-res or downscaled copies of the same layout
+function sliceScaled(r, scale, filter) { return sliceFrom(sheetImg, 864, r, scale, filter, true); }
+// Generic slicer: img laid out at baseW px wide (works with downscaled copies), progressive downscale, optional colour-key + alpha threshold.
+function sliceFrom(img, baseW, r, scale, filter, threshold, keyRGB, keyGlobal) {
+  const k = (img.naturalWidth || baseW) / baseW;
   const x = r[0] * k, y = r[1] * k, w = r[2] * k, h = r[3] * k; scale /= k;
-  let src = sheetImg, sx = x, sy = y, sw = w, sh = h;
+  let src = img, sx = x, sy = y, sw = w, sh = h;
+  if (keyRGB) { const [c0, g0] = mk(Math.round(sw), Math.round(sh)); g0.drawImage(img, sx, sy, sw, sh, 0, 0, c0.width, c0.height); keyOut(c0, keyRGB, 30, keyGlobal); src = c0; sx = 0; sy = 0; sw = c0.width; sh = c0.height; }
   // progressive halving keeps detail when shrinking ~4-5x
   while (sw * scale * 2 < sw / 1.01 && sw > 8) {
     const [c, g] = mk(Math.ceil(sw / 2), Math.ceil(sh / 2));
@@ -384,10 +387,11 @@ function sliceScaled(r, scale, filter) {
   }
   const tw = Math.max(1, Math.round(sw * scale)), th = Math.max(1, Math.round(sh * scale));
   const [c, g] = mk(tw, th);
-  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.imageSmoothingEnabled = scale < 1; g.imageSmoothingQuality = 'high';
   if (filter) g.filter = filter;
   g.drawImage(src, sx, sy, sw, sh, 0, 0, tw, th);
   g.filter = 'none';
+  if (!threshold) return c;
   try {
     const id = g.getImageData(0, 0, tw, th), d = id.data;
     for (let i = 3; i < d.length; i += 4) d[i] = d[i] < 110 ? 0 : 255;
@@ -395,6 +399,52 @@ function sliceScaled(r, scale, filter) {
   } catch (e) { /* tainted (file://) — keep soft edges */ }
   return c;
 }
+// Flood-fill the flat background colour from the crop border to transparency (keeps enclosed light areas intact).
+function keyOut(c, rgb, tol, globalTol) {
+  const g = c.getContext('2d', { willReadFrequently: true }), w = c.width, h = c.height;
+  let id; try { id = g.getImageData(0, 0, w, h); } catch (e) { return; }
+  const d = id.data, seen = new Uint8Array(w * h), stack = [];
+  const near = i => Math.abs(d[i * 4] - rgb[0]) + Math.abs(d[i * 4 + 1] - rgb[1]) + Math.abs(d[i * 4 + 2] - rgb[2]) <= tol * 3 || d[i * 4 + 3] < 20;
+  for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
+  while (stack.length) {
+    const i = stack.pop(); if (seen[i]) continue; seen[i] = 1; if (!near(i)) continue;
+    d[i * 4 + 3] = 0; const x = i % w, y = (i / w) | 0;
+    if (x > 0) stack.push(i - 1); if (x < w - 1) stack.push(i + 1); if (y > 0) stack.push(i - w); if (y < h - 1) stack.push(i + w);
+  }
+  if (globalTol) for (let i = 0; i < w * h; i++) if (Math.abs(d[i * 4] - rgb[0]) + Math.abs(d[i * 4 + 1] - rgb[1]) + Math.abs(d[i * 4 + 2] - rgb[2]) <= globalTol * 3) d[i * 4 + 3] = 0;
+  g.putImageData(id, 0, 0);
+}
+
+// ---------------------------------------------------------------- bg_vehicles.png (1344x756, flat cream background)
+const BGV_SRC = 'bg_vehicles.png', BGV_W = 1344, BGV_KEY = [244, 240, 229];
+const BGV = {
+  alley: [37, 37, 1270, 215], alleyStreet: [37, 252, 1270, 20],          // Stage 1-1 alley banner (+ cobble strip)
+  hwTop: [37, 297, 1270, 180], hwRoad: [37, 478, 1270, 58],               // Stage 1-6 highway: scenery band + road band
+  pickup: [53, 600, 323, 122], bus: [414, 580, 284, 142], tuk: [739, 597, 188, 126], cargo: [965, 567, 329, 156],
+};
+const bgvImg = new Image();
+bgvImg.onload = () => { try { buildBGV(); } catch (e) { console.warn('bg_vehicles slicing failed, using procedural art', e); SPR.bgv = null; } };
+bgvImg.onerror = () => console.warn(`${BGV_SRC} not found — using procedural backgrounds/vehicles`);
+bgvImg.src = BGV_SRC;
+function avgColor(c) {
+  try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 16) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; } return `rgb(${r / n | 0},${g / n | 0},${b / n | 0})`; } catch (e) { return '#8c7356'; }
+}
+function buildBGV() {
+  const B = {}, alleyS = 128 / BGV.alley[3];
+  B.alley = sliceFrom(bgvImg, BGV_W, BGV.alley, alleyS);
+  B.alleyStreet = sliceFrom(bgvImg, BGV_W, BGV.alleyStreet, alleyS);
+  B.streetCol = avgColor(B.alleyStreet);
+  B.hwTop = sliceFrom(bgvImg, BGV_W, BGV.hwTop, 132 / BGV.hwTop[3]);
+  B.hwRoad = sliceFrom(bgvImg, BGV_W, BGV.hwRoad, 63 / BGV.hwRoad[3]);
+  B.pickup = sliceFrom(bgvImg, BGV_W, BGV.pickup, 72 / BGV.pickup[2], null, true, BGV_KEY);
+  B.bus = flipC(sliceFrom(bgvImg, BGV_W, BGV.bus, 60 / BGV.bus[2], null, true, BGV_KEY));   // oncoming: face left
+  B.tuk = sliceFrom(bgvImg, BGV_W, BGV.tuk, 34 / BGV.tuk[2], null, true, BGV_KEY, 14);   // see-through cab: key enclosed background too
+  B.cargo = sliceFrom(bgvImg, BGV_W, BGV.cargo, 104 / BGV.cargo[2], null, true, BGV_KEY);
+  B.cargoL = flipC(B.cargo);
+  SPR.bgv = B;
+}
+
 function deadFrame(c) {
   const [d, g] = mk(c.height, c.width);
   g.translate(d.width / 2, d.height / 2); g.rotate(Math.PI / 2); g.drawImage(c, -c.width / 2, -c.height / 2);
@@ -1262,10 +1312,21 @@ SCENES.S11 = {
   finish(victory, delay) { this.finished = true; this.timers.push({ t: delay, fn: () => endStage(this, victory) }); },
   draw() {
     ctx.save(); ctx.translate(-Math.round(this.cam), 0);
-    ctx.drawImage(this.backdrop, 0, 0);
-    R(ctx, 0, 120, this.Wd, 150, '#615649');
-    for (let x = 0; x < this.Wd; x += 32) for (let y = 126; y < 262; y += 16) R(ctx, x + ((y / 16) % 2) * 16, y, 30, 1, '#574d42');
-    R(ctx, 960, 124, 320, 136, '#6e5c48');
+    const BG = SPR.bgv;
+    if (BG) {
+      const x0 = Math.max(0, Math.floor(this.cam / BG.alley.width) * BG.alley.width);
+      R(ctx, 0, 120, this.Wd, 150, BG.streetCol);
+      for (let x = x0; x < this.cam + W + BG.alley.width; x += BG.alley.width) {
+        for (let y = 128; y < 270; y += BG.alleyStreet.height) ctx.drawImage(BG.alleyStreet, x + ((y / BG.alleyStreet.height) % 2) * 37, y);
+        ctx.drawImage(BG.alley, x, 0);
+      }
+      ctx.globalAlpha = 0.25; R(ctx, 960, 130, 320, 132, '#3d2e1f'); ctx.globalAlpha = 1;
+    } else {
+      ctx.drawImage(this.backdrop, 0, 0);
+      R(ctx, 0, 120, this.Wd, 150, '#615649');
+      for (let x = 0; x < this.Wd; x += 32) for (let y = 126; y < 262; y += 16) R(ctx, x + ((y / 16) % 2) * 16, y, 30, 1, '#574d42');
+      R(ctx, 960, 124, 320, 136, '#6e5c48');
+    }
     for (const p of this.puddles) { ctx.globalAlpha = Math.min(1, p.t); ctx.fillStyle = 'rgba(140,190,64,0.55)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 30, 21, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
     for (const mk2 of this.markers) ringPath(mk2.x, mk2.y, mk2.r, Math.floor(mk2.t * 10) % 2 ? '#66e6ff' : '#ffffff');
     const ds = [];
@@ -1572,14 +1633,22 @@ SCENES.S16 = {
   ease(t) { this.easeT = t; },
   spawnBoss() { this.bossSpawned = true; this.boss = new ChaseVehicle('boss', (this.truck.lane + 2) % 4, -80); this.vehicles.push(this.boss); this.bossUI.on = true; Banner.set('BOSS: كالوشة', 2); },
   draw() {
-    const g = ctx.createLinearGradient(0, 0, 0, 120); g.addColorStop(0, '#f29e59'); g.addColorStop(1, '#fcd393'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 132);
-    disc(ctx, 360, 52, 18, '#ffe68c');
-    this.layers.forEach((l, i) => {
-      if (i === this.layers.length - 1) return;
-      const off = -((this.scroll * l.f) % 480); ctx.drawImage(l.c, Math.round(off), 0); ctx.drawImage(l.c, Math.round(off) + 480, 0);
-    });
-    R(ctx, 0, 132, W, 126, '#454245'); R(ctx, 0, 134, W, 2, '#f2d94d'); R(ctx, 0, 252, W, 2, '#f2d94d'); R(ctx, 0, 258, W, 12, '#c79e66');
-    const lm = this.layers[this.layers.length - 1], off = -((this.scroll) % 480); ctx.drawImage(lm.c, Math.round(off), 0); ctx.drawImage(lm.c, Math.round(off) + 480, 0);
+    const BG = SPR.bgv;
+    if (BG) {
+      const tile = (img, f, y) => { const w = img.width, off = -((this.scroll * f) % w); for (let x = Math.round(off); x < W; x += w) ctx.drawImage(img, x, y); };
+      tile(BG.hwTop, 0.45, 0);
+      tile(BG.hwRoad, 1, 132); tile(BG.hwRoad, 1, 195);
+      R(ctx, 0, 258, W, 12, '#c79e66');
+    } else {
+      const g = ctx.createLinearGradient(0, 0, 0, 120); g.addColorStop(0, '#f29e59'); g.addColorStop(1, '#fcd393'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 132);
+      disc(ctx, 360, 52, 18, '#ffe68c');
+      this.layers.forEach((l, i) => {
+        if (i === this.layers.length - 1) return;
+        const off = -((this.scroll * l.f) % 480); ctx.drawImage(l.c, Math.round(off), 0); ctx.drawImage(l.c, Math.round(off) + 480, 0);
+      });
+      R(ctx, 0, 132, W, 126, '#454245'); R(ctx, 0, 134, W, 2, '#f2d94d'); R(ctx, 0, 252, W, 2, '#f2d94d'); R(ctx, 0, 258, W, 12, '#c79e66');
+      const lm = this.layers[this.layers.length - 1], off = -((this.scroll) % 480); ctx.drawImage(lm.c, Math.round(off), 0); ctx.drawImage(lm.c, Math.round(off) + 480, 0);
+    }
     for (const mk2 of this.markers) ringPath(mk2.x, mk2.y, mk2.r, Math.floor(mk2.t * 10) % 2 ? '#66e6ff' : '#ffffff');
     if (this.boss && this.boss.alive && this.boss.bs === 'tele') { ctx.globalAlpha = 0.25 + 0.5 * Math.abs(Math.sin(this.boss.bt * 16)); R(ctx, 0, LANES[this.boss.lane] - 6, W, 4, '#ff2619'); ctx.globalAlpha = 1; }
     const ds = [];
@@ -1588,7 +1657,7 @@ SCENES.S16 = {
     for (const v of this.vehicles) ds.push({ y: v.y, d: () => v.draw() });
     for (const o of this.obstacles) {
       if (o.warn > 0) { if (Math.floor(o.warn * 8) % 2 === 0) { ctx.fillStyle = '#ffcc1a'; ctx.beginPath(); ctx.moveTo(458, o.y - 10); ctx.lineTo(466, o.y - 17); ctx.lineTo(466, o.y - 3); ctx.fill(); R(ctx, 466, o.y - 13, 8, 6, '#ffcc1a'); txt('!!', 470, o.y - 30, { size: 10, color: '#ff4d33', align: 'center' }); } continue; }
-      ds.push({ y: o.y, d: () => { if (o.kind === 'bus') { shadowOval(o.x, o.y, 30, 3); blit(SPR.bus, o.x, o.y); txt('ميكروباص', o.x + 4, o.y - 22, { size: 8, color: '#1a3380', shadow: false, align: 'center' }); } else { shadowOval(o.x, o.y, 7, 2); blit(SPR.barrel, o.x, o.y); } } });
+      ds.push({ y: o.y, d: () => { if (o.kind === 'bus') { shadowOval(o.x, o.y, 30, 3); if (SPR.bgv) blit(SPR.bgv.bus, o.x, o.y); else { blit(SPR.bus, o.x, o.y); txt('ميكروباص', o.x + 4, o.y - 22, { size: 8, color: '#1a3380', shadow: false, align: 'center' }); } } else { shadowOval(o.x, o.y, 7, 2); blit(SPR.barrel, o.x, o.y); } } });
     }
     ds.sort((a, b) => a.y - b.y).forEach(o => o.d());
     drawLobs(this); FX.draw();
@@ -1601,11 +1670,18 @@ SCENES.S16 = {
     const x = T.x + sx, y = T.y + by;
     shadowOval(x, y, 36, 3.5);
     if (!T.alive) ctx.filter = 'brightness(0.4)';
-    blit(SPR.pickup, x, y);
+    const PK = SPR.bgv && SPR.bgv.pickup;
+    blit(PK || SPR.pickup, x, y);
     ctx.filter = 'none';
     if (T.alive) for (let i = 0; i < 3; i++) R(ctx, x - 36 - i * 6 - (T.bounce * 40 % 6), y - 2 - i, 3, 3, `rgba(200,170,120,${0.5 - i * 0.15})`);
     for (const m of this.members) { m.x += sx; m.y += by; m.draw(); m.x -= sx; m.y -= by; }
-    R(ctx, x - 34, y - 10, 40, 6, '#c7bfad'); R(ctx, x - 34, y - 10, 40, 1, '#f2ede0'); R(ctx, x - 34, y - 4, 40, 1, '#8c8577');
+    if (PK) {
+      // redraw the bed's side panel over the squad's legs so they sit inside the bed
+      const bx = Math.round(x - PK.width / 2), byy = Math.round(y - PK.height), sideY = Math.round(PK.height * 0.42), bedW = Math.round(PK.width * 0.53);
+      if (!T.alive) ctx.filter = 'brightness(0.4)';
+      ctx.drawImage(PK, 0, sideY, bedW, PK.height - sideY - 6, bx, byy + sideY, bedW, PK.height - sideY - 6);
+      ctx.filter = 'none';
+    } else { R(ctx, x - 34, y - 10, 40, 6, '#c7bfad'); R(ctx, x - 34, y - 10, 40, 1, '#f2ede0'); R(ctx, x - 34, y - 4, 40, 1, '#8c8577'); }
   },
 };
 
@@ -1697,7 +1773,9 @@ class ChaseVehicle {
   draw() {
     const bob = Math.round(Math.sin(this.bob) * 0.5);
     shadowOval(this.x, this.y, this.w / 2 + 2, this.boss ? 4 : 3);
-    const spr = this.boss ? (this.facing < 0 ? SPR.cargoL : SPR.cargo) : this.kind === 'tuk' ? (this.armor > 0 ? SPR.tuktuk : SPR.tuktukNoArmor) : SPR.moto;
+    const BV = SPR.bgv;
+    const spr = this.boss ? (BV ? (this.facing < 0 ? BV.cargoL : BV.cargo) : (this.facing < 0 ? SPR.cargoL : SPR.cargo))
+      : this.kind === 'tuk' ? (BV ? BV.tuk : this.armor > 0 ? SPR.tuktuk : SPR.tuktukNoArmor) : SPR.moto;
     ctx.save();
     if (!this.alive) { ctx.translate(this.x, this.y); ctx.rotate(-0.3); ctx.translate(-this.x, -this.y); ctx.filter = 'brightness(0.35)'; }
     else if (this.flash > 0) ctx.filter = 'brightness(3)';
@@ -1705,10 +1783,11 @@ class ChaseVehicle {
     else if (this.slowT > 0) ctx.filter = 'hue-rotate(60deg)';
     else if (this.burst > 0 || this.bs === 'tele') ctx.filter = 'brightness(1.3)';
     blit(spr, this.x, this.y + bob);
-    if (this.boss) drawFrames(SPR.kalosha, 'idle', this.bob / 18, this.x + 30 * this.facing, this.y - 22 + bob, this.facing);
+    if (BV && this.kind === 'tuk' && this.armor > 0) { const ax = this.x + (spr.width / 2 - 4) * this.facing; R(ctx, ax - 2, this.y - 18 + bob, 5, 12, '#8c9199'); R(ctx, ax - 2, this.y - 18 + bob, 5, 1, '#c7ccd4'); for (let k = 0; k < 3; k++) R(ctx, ax, this.y - 15 + k * 4 + bob, 1, 1, '#4d5159'); }
+    if (this.boss) { if (BV) drawFrames(SPR.kalosha, 'idle', this.bob / 18, this.x - 14 * this.facing, this.y - spr.height + 4 + bob, this.facing); else drawFrames(SPR.kalosha, 'idle', this.bob / 18, this.x + 30 * this.facing, this.y - 22 + bob, this.facing); }
     ctx.restore(); ctx.filter = 'none';
     if (!this.alive) return;
-    if (this.boss) txt('كالوشة', this.x - 14 * this.facing, this.y - 40, { size: 12, color: '#ffe64d', align: 'center', bold: true });
+    if (this.boss) txt('كالوشة', this.x - 14 * this.facing, this.y - (SPR.bgv ? 80 : 40), { size: 12, color: '#ffe64d', align: 'center', bold: true });
     else if (this.hp < this.max) bar(this.x - 10, this.y - 30, 20, 2, this.hp / this.max, '#e64033');
     if (this.stun > 0 || this.bs === 'exposed') txt('★★', this.x, this.y - (this.boss ? 52 : 38), { size: 8, color: '#fff24d', align: 'center' });
   }
