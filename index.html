@@ -5,10 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0a0608">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Hara Storm — عاصفة الحارة</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-fullscreen">
+<meta name="description" content="عركة - ARKA: لعبة أكشن مصرية ٩٠ات — استرجع مسروقات الحارة وحرر الأهالي.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 fill=%27%23C46B43%27/%3E%3Crect x=%272%27 y=%272%27 width=%2712%27 height=%2712%27 fill=%27%235C4033%27/%3E%3Crect x=%274%27 y=%274%27 width=%278%27 height=%278%27 fill=%27%23F4EFE6%27/%3E%3C/svg%3E">
+<title>عركة - ARKA</title>
 <style>
-  html,body{margin:0;height:100%;background:#0a0608;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-  body{display:flex;align-items:center;justify-content:center}
+  html,body{margin:0;height:100%;background:#0a0608;overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
+  body{position:fixed;inset:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
   canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;background:#000;outline:none;-webkit-tap-highlight-color:transparent}
 </style>
 </head>
@@ -25,13 +29,34 @@ const cv = document.getElementById('game');
 const ctx = cv.getContext('2d', { willReadFrequently: true });
 ctx.imageSmoothingEnabled = false;
 
-function fit() {
-  const s = Math.min(innerWidth / W, innerHeight / H);
-  const k = s >= 2 ? Math.floor(s) : s;
-  cv.style.width = (W * k) + 'px';
-  cv.style.height = (H * k) + 'px';
+function fit() {   // 16:9, letterboxed; whole-number scale when it wastes little space, otherwise smooth fit
+  const vv = window.visualViewport, vw = vv ? vv.width : innerWidth, vh = vv ? vv.height : innerHeight;
+  const s = Math.max(0.5, Math.min(vw / W, vh / H));
+  const k = s >= 2 && Math.floor(s) >= s * 0.86 ? Math.floor(s) : s;
+  cv.style.width = Math.floor(W * k) + 'px';
+  cv.style.height = Math.floor(H * k) + 'px';
 }
-addEventListener('resize', fit); fit();
+addEventListener('resize', fit); addEventListener('orientationchange', () => { fit(); setTimeout(fit, 150); setTimeout(fit, 500); });
+if (window.visualViewport) visualViewport.addEventListener('resize', fit);
+document.addEventListener('fullscreenchange', fit); document.addEventListener('webkitfullscreenchange', fit); fit();
+// no accidental page scroll / pinch-zoom / double-tap zoom while playing
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
+document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+document.addEventListener('touchstart', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+let lastTouchEnd = 0; document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouchEnd < 350) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
+addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+const FS_OK = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+function toggleFullscreen() {
+  const d = document, el = d.documentElement;
+  try {
+    if (!(d.fullscreenElement || d.webkitFullscreenElement)) {
+      const r = (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+      if (r && r.then) r.then(() => { try { screen.orientation.lock('landscape').catch(() => { }); } catch (_) { } }).catch(() => { });
+    } else (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  } catch (e) { }
+}
+// asset preloader registry: every <img> the game uses is added here
+const PRE = { list: [], add(im) { this.list.push(im); const done = () => { im.pre = true; setTimeout(() => { if (!im.complete) im.pre = false; }, 0); }; im.addEventListener('load', done); im.addEventListener('error', done); return im; } };
 
 // ---------------------------------------------------------------- utils
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -293,7 +318,7 @@ const Voice = {
 // ---------------------------------------------------------------- input
 const keys = {}, pressed = {};
 const mouse = { x: 240, y: 135, down: false, rdown: false, click: false, rclick: false, moved: false };
-let touchMode = false;
+let touchMode = false; try { touchMode = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches; } catch (_) { }
 const touches = new Map();
 const vpad = { sx: 0, sy: 0, active: false, id: null, ox: 0, oy: 0, fire: false, skill: false, swap: false, pause: false, cameo: false, laneUp: false, laneDown: false, laneArmed: true };
 const PREVENT = ['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote'];
@@ -308,8 +333,18 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 
 function toGame(cx, cy) { const r = cv.getBoundingClientRect(); return [(cx - r.left) / r.width * W, (cy - r.top) / r.height * H]; }
 const BTN = {
-  music: { r: 9, x: 442, get y() { return BTN.mute.y; } },
+  music: { r: 9, get x() { return scene && scene.gameplay ? 464 : 442; }, get y() { return scene && scene.gameplay ? 58 : BTN.mute.y; } },
+  full: { r: 9, get x() { return scene && scene.gameplay ? 464 : 398; }, get y() { return scene && scene.gameplay ? 98 : BTN.mute.y; } },
+  mic: { r: 9, get x() { return scene && scene.gameplay ? 464 : 420; }, get y() { return scene && scene.gameplay ? 78 : BTN.mute.y; } },
   mute: { r: 9, x: 464, get y() { return scene && scene.gameplay ? 38 : (sceneName === 'RESULT' || sceneName === 'MISSION_COMPLETE') ? 62 : 14; } }, fire: { x: 438, y: 222, r: 24 }, skill: { x: 390, y: 244, r: 15 }, swap: { x: 396, y: 196, r: 13 }, pause: { x: 464, y: 14, r: 10 }, cameo: { x: 346, y: 240, r: 13 } };
+const DPAD = { x: 60, y: 216, r: 46 };
+let fullDown = null;
+function setDpad(x, y) {
+  const dx = x - DPAD.x, dy = y - DPAD.y;
+  vpad.sx = Math.abs(dx) > 9 ? Math.sign(dx) : 0; vpad.sy = Math.abs(dy) > 9 ? Math.sign(dy) : 0;
+  if (vpad.laneArmed && vpad.sy) { if (vpad.sy < 0) vpad.laneUp = true; else vpad.laneDown = true; vpad.laneArmed = false; }
+  if (!vpad.sy) vpad.laneArmed = true;
+}
 function inBtn(b, x, y) { return dist(x, y, b.x, b.y) <= b.r + 4; }
 cv.addEventListener('pointerdown', e => {
   Snd.init(); Voice.preload(); cv.focus();
@@ -319,14 +354,17 @@ cv.addEventListener('pointerdown', e => {
     const t = { x, y, sx: x, sy: y, role: 'tap' };
     if (inBtn(BTN.mute, x, y)) { t.role = 'mute'; Snd.toggleMute(); }
     else if (inBtn(BTN.music, x, y)) { t.role = 'music'; Music.toggle(); }
+    else if (Net.live && inBtn(BTN.mic, x, y)) { t.role = 'mic'; Net.micToggle(); }
+    else if (FS_OK && inBtn(BTN.full, x, y)) { t.role = 'full'; fullDown = e.pointerId; }
     else if (scene && scene.gameplay && !paused && !overlayActive()) {
       if (inBtn(BTN.pause, x, y)) { t.role = 'pause'; vpad.pause = true; }
       else if (inBtn(BTN.fire, x, y)) { t.role = 'fire'; }
       else if (scene.cameo && inBtn(BTN.cameo, x, y)) { t.role = 'cameo'; vpad.cameo = true; }
       else if (inBtn(BTN.skill, x, y)) { t.role = 'skill'; vpad.skill = true; }
       else if (inBtn(BTN.swap, x, y)) { t.role = 'swap'; vpad.swap = true; }
-      else if (x < 240 && !vpad.active) { t.role = 'stick'; vpad.active = true; vpad.id = e.pointerId; vpad.ox = x; vpad.oy = y; vpad.sx = 0; vpad.sy = 0; vpad.laneArmed = true; }
+      else if (dist(x, y, DPAD.x, DPAD.y) <= DPAD.r && !vpad.active) { t.role = 'stick'; vpad.active = true; vpad.id = e.pointerId; vpad.ox = DPAD.x; vpad.oy = DPAD.y; vpad.laneArmed = true; setDpad(x, y); }
       else if (x >= 240) { t.role = 'fire'; }
+      else t.role = 'none';
     }
     if (t.role === 'tap') { mouse.x = x; mouse.y = y; mouse.click = true; }
     touches.set(e.pointerId, t);
@@ -335,6 +373,8 @@ cv.addEventListener('pointerdown', e => {
     touchMode = false; mouse.x = x; mouse.y = y;
     if (e.button === 0 && inBtn(BTN.mute, x, y)) { Snd.toggleMute(); return; }
     if (e.button === 0 && inBtn(BTN.music, x, y)) { Music.toggle(); return; }
+    if (e.button === 0 && Net.live && inBtn(BTN.mic, x, y)) { Net.micToggle(); return; }
+    if (e.button === 0 && FS_OK && inBtn(BTN.full, x, y)) { fullDown = e.pointerId; return; }
     if (e.button === 0) { mouse.down = true; mouse.click = true; }
     if (e.button === 2) { mouse.rdown = true; mouse.rclick = true; }
   }
@@ -344,16 +384,11 @@ cv.addEventListener('pointermove', e => {
   const t = touches.get(e.pointerId);
   if (t) {
     t.x = x; t.y = y;
-    if (t.role === 'stick') {
-      let dx = x - vpad.ox, dy = y - vpad.oy; const l = Math.hypot(dx, dy), m = 28;
-      if (l > m) { vpad.ox = x - dx / l * m; vpad.oy = y - dy / l * m; dx = dx / l * m; dy = dy / l * m; }
-      vpad.sx = dx / m; vpad.sy = dy / m;
-      if (vpad.laneArmed && Math.abs(vpad.sy) > 0.6) { if (vpad.sy < 0) vpad.laneUp = true; else vpad.laneDown = true; vpad.laneArmed = false; }
-      if (Math.abs(vpad.sy) < 0.3) vpad.laneArmed = true;
-    }
+    if (t.role === 'stick') setDpad(x, y);
   } else { mouse.x = x; mouse.y = y; mouse.moved = true; }
 });
 function endPointer(e) {
+  if (fullDown === e.pointerId) { fullDown = null; if (e.type === 'pointerup') { const [x, y] = toGame(e.clientX, e.clientY); if (inBtn(BTN.full, x, y)) toggleFullscreen(); } }
   const t = touches.get(e.pointerId);
   if (t) { if (t.role === 'stick') { vpad.active = false; vpad.sx = vpad.sy = 0; } touches.delete(e.pointerId); }
   else { if (e.button === 0) mouse.down = false; if (e.button === 2) mouse.rdown = false; }
@@ -438,7 +473,7 @@ function loadSave() {
   try { const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (d) { Game.unlocked = d.unlocked || ['1-1']; Game.completed = d.completed || []; if (Array.isArray(d.loadout) && d.loadout.length === 7) Game.loadout = d.loadout; if (d.hero >= 0 && d.hero < 7) Game.hero = d.hero; if (d.hero2 >= 0 && d.hero2 < 7) Game.hero2 = d.hero2; if (d.mode === 'coop') Game.mode = 'coop'; } } catch (_) { }
   if (/unlock/.test(location.search)) STAGES.forEach(s => { if (s.play && !Game.unlocked.includes(s.id)) Game.unlocked.push(s.id); });
 }
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ unlocked: Game.unlocked, completed: Game.completed, loadout: Game.loadout, hero: Game.hero, hero2: Game.hero2, mode: Game.mode })); } catch (_) { } }
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(Net.mine ? { unlocked: Game.unlocked, completed: Game.completed, loadout: Net.mine.loadout, hero: Net.mine.hero, hero2: Net.mine.hero2, mode: Net.mine.mode } : { unlocked: Game.unlocked, completed: Game.completed, loadout: Game.loadout, hero: Game.hero, hero2: Game.hero2, mode: Game.mode })); } catch (_) { } }
 function unlockNextStage() { const nx = stageById(nextIdOf(Game.stageId)); if (nx && !Game.unlocked.includes(nx.id)) Game.unlocked.push(nx.id); const n = nextPlayable(Game.stageId); if (!n) { save(); return null; } if (!Game.unlocked.includes(n.id)) Game.unlocked.push(n.id); save(); return n; }
 loadSave();
 
@@ -561,7 +596,7 @@ const SHEET = {
   wali: [42, 889, 156, 203],
   props: { cart: [261, 879, 193, 213], crate: [527, 1022, 74, 58], clothes: [575, 900, 215, 86], jar: [612, 995, 51, 80], tea: [648, 1028, 89, 59], gasBlue: [781, 1001, 42, 86], gasGrey: [742, 994, 40, 82] },
 };
-const sheetImg = new Image();
+const sheetImg = PRE.add(new Image());
 sheetImg.onload = () => { try { buildSheet(); } catch (e) { console.warn('spritesheet slicing failed, using procedural sprites', e); SPR.sheet = null; } };
 sheetImg.onerror = () => console.warn(`${SHEET_SRC} not found — using procedural sprites`);
 sheetImg.src = SHEET_SRC;
@@ -618,7 +653,7 @@ const BGV = {
   hwTop: [37, 297, 1270, 180], hwRoad: [37, 478, 1270, 58],               // Stage 1-6 highway: scenery band + road band
   pickup: [53, 600, 323, 122], bus: [414, 580, 284, 142], tuk: [739, 597, 188, 126], cargo: [965, 567, 329, 156],
 };
-const bgvImg = new Image();
+const bgvImg = PRE.add(new Image());
 bgvImg.onload = () => { try { buildBGV(); } catch (e) { console.warn('bg_vehicles slicing failed, using procedural art', e); SPR.bgv = null; } };
 bgvImg.onerror = () => console.warn(`${BGV_SRC} not found — using procedural backgrounds/vehicles`);
 bgvImg.src = BGV_SRC;
@@ -670,7 +705,7 @@ function portrait(big) {
 // ---------------------------------------------------------------- characters_sheet.png (1344x756): 7 heroes x 4 poses (idle / run / crouch / fire)
 const CHARS_SRC = 'shams_heroes_sheet.png', CHARS_BASE = 1344, CHARS_KEY = [243, 239, 230];
 let CHARS = null;
-const charsImg = new Image();
+const charsImg = PRE.add(new Image());
 charsImg.onload = () => { try { if (!CHARS) buildChars(); if (SPR.sheet) applyChars(SPR.sheet); } catch (e) { console.warn('characters_sheet slicing failed, using spritesheet heroes', e); CHARS = null; } };
 charsImg.onerror = () => { if (!charsImg.fb) { charsImg.fb = 1; charsImg.src = 'characters_sheet.png'; } else console.warn(`${CHARS_SRC} not found — using spritesheet heroes`); };
 charsImg.src = CHARS_SRC;
@@ -724,7 +759,7 @@ function applyChars(S) {
 const EP_SRC = 'enemies_props_sheet.png', EP_KEY = [244, 240, 229];
 const EP_SEPS = [0, 192, 348, 503, 638, 756], EP_EDGES = [[262, 450, 660, 870, 1080, 1335], [262, 450, 660, 870, 1080, 1335], [262, 450, 660, 870, 1080, 1335], [262, 450, 660, 870, 1080, 1335], [262, 430, 605, 810, 940, 1110, 1335]];
 let EP = null;
-const epImg = new Image();
+const epImg = PRE.add(new Image());
 epImg.onload = () => { try { buildEP(); if (SPR.sheet) applyEP(SPR.sheet); } catch (e) { console.warn('enemies_props_sheet slicing failed, using spritesheet enemies', e); EP = null; } };
 epImg.onerror = () => console.warn(`${EP_SRC} not found — using spritesheet enemies`);
 epImg.src = EP_SRC;
@@ -1407,24 +1442,32 @@ function drawHUD(sc) {
   if (touchMode) drawTouchControls(sc);
 }
 function drawTouchControls(sc) {
-  ctx.globalAlpha = 0.45;
-  if (vpad.active) { ringPath(vpad.ox, vpad.oy, 28, '#fff', 1); disc(ctx, vpad.ox + vpad.sx * 28, vpad.oy + vpad.sy * 28, 9, '#ffffff'); }
-  else { ringPath(70, 200, 28, '#fff'); txt(sc.chase ? 'حارة ↑↓' : 'حرّك/صوّب', 70, 194, { size: 8, align: 'center' }); }
-  const b = (k, label, col) => { const o = BTN[k]; disc(ctx, o.x, o.y, o.r, col); txt(label, o.x, o.y - 5, { size: 8, align: 'center', color: '#fff' }); };
-  b('fire', 'FIRE', touchFireHeld() ? '#ff6633' : '#b33a1a'); b('skill', 'SKILL', '#2a66b3'); if (sc.side) b('swap', 'JUMP', '#3a8c3a'); if (sc.cameo) b('cameo', 'ولي', sc.cameo.used ? '#555' : sc.cameo.charge >= 100 ? '#c98a14' : '#6b705c'); b('pause', 'II', '#555');
+  const on = vpad.active, ax = (cx, cy, dx, dy, hot) => {   // D-pad arm with arrow glyph
+    ctx.globalAlpha = hot ? 0.62 : 0.34; disc(ctx, cx, cy, 13, hot ? '#C46B43' : '#1a120d'); ctx.globalAlpha = 0.8; ctx.strokeStyle = '#F4EFE6'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#F4EFE6'; ctx.beginPath(); ctx.moveTo(cx + dx * 6, cy + dy * 6); ctx.lineTo(cx - dx * 3 - dy * 5, cy - dy * 3 + dx * 5); ctx.lineTo(cx - dx * 3 + dy * 5, cy - dy * 3 - dx * 5); ctx.closePath(); ctx.fill();
+  };
+  ctx.globalAlpha = 0.22; disc(ctx, DPAD.x, DPAD.y, 40, '#000'); ctx.globalAlpha = 1;
+  ax(DPAD.x - 26, DPAD.y, -1, 0, on && vpad.sx < 0); ax(DPAD.x + 26, DPAD.y, 1, 0, on && vpad.sx > 0);
+  ax(DPAD.x, DPAD.y - 26, 0, -1, on && vpad.sy < 0); ax(DPAD.x, DPAD.y + 26, 0, 1, on && vpad.sy > 0);
+  ctx.globalAlpha = 0.7; txt(sc.chase ? 'حارة' : 'انحني', DPAD.x, DPAD.y + 39, { size: 6, align: 'center', color: '#F4EFE6' }); ctx.globalAlpha = 1;
+  const b = (k, label, col, sz = 8) => { const o = BTN[k]; ctx.globalAlpha = 0.5; disc(ctx, o.x, o.y, o.r, col); ctx.globalAlpha = 0.85; ctx.strokeStyle = '#F4EFE6'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2); ctx.stroke(); txt(label, o.x, o.y - sz / 2 - 1, { size: sz, align: 'center', color: '#fff', bold: true, maxW: o.r * 2 - 2 }); ctx.globalAlpha = 1; };
+  b('fire', 'SHOOT', touchFireHeld() ? '#ff6633' : '#b33a1a', 9); b('skill', 'BOMB', '#2a66b3', 7);
+  if (sc.side) b('swap', 'JUMP', '#3a8c3a', 8);
+  if (sc.cameo) b('cameo', 'يا وليّ', sc.cameo.used ? '#555' : sc.cameo.charge >= 100 ? '#c98a14' : '#6b705c', 6);
+  b('pause', 'II', '#555');
   ctx.globalAlpha = 1;
 }
 
 // ---------------------------------------------------------------- scene system
 let scene = null, sceneName = '', paused = false, timeScale = 1, fade = 0, fadeTo = null;
 const SCENES = {};
-function go(name, delayFade = true) { if (delayFade) { fadeTo = name; fade = 0.001; } else { setScene(name); } }
-function setScene(name) { sceneName = name; scene = SCENES[name]; paused = false; timeScale = 1; uiReset(); Banner.s = ''; scene.enter(); }
+function go(name, delayFade = true) { if (Net.guest && !Net.force && name !== 'TITLE') return; if (delayFade) { fadeTo = name; fade = 0.001; } else { setScene(name); } }
+function setScene(name) { sceneName = name; scene = SCENES[name]; paused = false; timeScale = 1; uiReset(); Banner.s = ''; scene.enter(); Net.onScene(name); }
 function overlayActive() { return scene && ((scene.wali && scene.wali.active) || (scene.cameo && scene.cameo.active)); }
 
 // ---------------------------------------------------------------- Scene 1 art: title_screen.png / hero_select.png (optional, 1344x756)
-function optImg(src) { const im = new Image(); im.ok = false; im.onload = () => { im.ok = true; im.cache = null; }; im.onerror = () => { im.ok = false; }; im.src = src; return im; }
-const titleImg = optImg('title_screen.png'), mapImg = optImg('map_screen.png');
+function optImg(src) { const im = PRE.add(new Image()); im.opt = true; im.ok = false; im.onload = () => { im.ok = true; im.cache = null; }; im.onerror = () => { im.ok = false; }; im.src = src; return im; }
+const titleImg = optImg('title_screen.png'), mapImg = optImg('map_screen.png'), missionImg = optImg('mission_complete.png');
 function fitImage(im) {
   // pre-scale once (progressive, high quality) to exactly 480x270, then blit crisp every frame
   if (!im.ok) return null;
@@ -1458,16 +1501,20 @@ function heroCardArt(role, region) {
 const TITLE_START = { x: 140, y: 225, w: 200, h: 18 }, TITLE_MODE = { x: 190, y: 244, w: 100, h: 15 }, TITLE_HELP = { x: 6, y: 250, w: 60, h: 14 };
 const inRect = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 SCENES.TITLE = {
-  enter() { this.t = 0; this.help = false; uiReset(); if (Game.mode !== 'coop') Game.mode = 'solo'; },
+  enter() { this.t = 0; this.help = false; Lobby.open = false; uiReset(); if (Game.mode !== 'coop') Game.mode = 'solo'; },
   toggle() { Game.mode = Game.mode === 'coop' ? 'solo' : 'coop'; Snd.blip(); },
   update(dt) {
     this.t += dt;
     const mi = menuInput();
+    if (Lobby.open) { Lobby.update(dt); return; }
     if (this.help) { if (mi.back || mi.ok || mouse.click || Object.keys(pressed).length) { this.help = false; mouse.click = false; } return; }
     if (mi.left || mi.right || mi.up || mi.down) this.toggle();
     if (pressed.KeyH) { this.help = true; return; }
+    if (pressed.KeyO) { Snd.ok(); Lobby.show('menu'); return; }
     if (mouse.click) {
-      if (inRect(TITLE_MODE, mouse.x, mouse.y)) this.toggle();
+      if (inRect(TITLE_1P, mouse.x, mouse.y)) { Game.mode = 'solo'; Snd.ok(); go('MAP'); }
+      else if (inRect(TITLE_2P, mouse.x, mouse.y)) { Snd.ok(); Lobby.show('menu'); }
+      else if (inRect(TITLE_MODE, mouse.x, mouse.y)) this.toggle();
       else if (inRect(TITLE_HELP, mouse.x, mouse.y)) this.help = true;
       else { Snd.ok(); go('MAP'); }
       return;
@@ -1503,6 +1550,7 @@ SCENES.TITLE = {
     txt('/', M.x + 44, M.y + 2, { size: 10, align: 'center', color: '#bfa680' });
     txt('2P', M.x + 58, M.y + 2, { size: 10, align: 'center', bold: true, color: two ? '#80ccff' : '#8c8070' });
     txt('MODE', M.x + 80, M.y + 4, { size: 7, align: 'center', color: '#f2e6c8' });
+    dBtn(TITLE_1P, '1P  فردي', { size: 10 }); dBtn(TITLE_2P, '2P  زوجي أونلاين', { alt: true, size: 10 });
     R(ctx, TITLE_HELP.x, TITLE_HELP.y, TITLE_HELP.w, TITLE_HELP.h, 'rgba(20,14,10,0.85)'); txt('? CONTROLS', TITLE_HELP.x + TITLE_HELP.w / 2, TITLE_HELP.y + 2, { size: 8, align: 'center', color: '#ffd24d' });
     txt('YOUSRY STUDIO · v1.2', W - 6, H - 12, { size: 7, align: 'right', color: '#d9c08c' });
     if (this.help) {
@@ -1520,6 +1568,7 @@ SCENES.TITLE = {
       L.forEach(([a, b], i) => { txt(a, 42, 36 + i * 24, { size: 8, color: '#ffd24d' }); txt(b, 438, 46 + i * 24 - 10, { size: 9, align: 'right', maxW: 300 }); });
       txt('اضغط أي زرار للرجوع', W / 2, 232, { size: 8, align: 'center', color: '#a68c66' });
     }
+    if (Lobby.open) Lobby.draw();
   },
 };
 
@@ -1581,10 +1630,11 @@ SCENES.SQUAD = {
     this.t = 0; this.sel = 1; this.press = null; this.wheelT = 0; uiReset();
     if (!SEL_HEROES.includes(Game.hero)) Game.hero = SEL_HEROES[1];
     if (Game.mode === 'coop' && (!SEL_HEROES.includes(Game.hero2) || Game.hero2 === Game.hero)) Game.hero2 = SEL_HEROES.find(h => h !== Game.hero);
+    if (Net.live) { this.sel = Net.mySlot(); Net.rdy = { 1: false, 2: false }; Net.lastPick = ''; }
   },
   cur() { return this.sel === 1 ? Game.hero : Game.hero2; },
   setCur(i) { if (this.sel === 1) Game.hero = i; else Game.hero2 = i; },
-  blocked(i) { return Game.mode === 'coop' && this.sel === 2 && i === Game.hero; },
+  blocked(i) { if (Net.live) return i === (this.sel === 1 ? Game.hero2 : Game.hero); return Game.mode === 'coop' && this.sel === 2 && i === Game.hero; },
   focus(k) { const i = SEL_HEROES[k]; if (this.blocked(i)) return; if (this.cur() !== i) { this.setCur(i); Snd.blip(); save(); } },
   cycle(d) {
     let k = SEL_HEROES.indexOf(this.cur());
@@ -1593,10 +1643,11 @@ SCENES.SQUAD = {
   },
   region(d) { const i = this.cur(); Game.loadout[i] = (Game.loadout[i] + d + REGIONS.length) % REGIONS.length; Snd.blip(); save(); },
   confirm() {
+    if (Net.live) { const sl = this.sel; Net.rdy[sl] = !Net.rdy[sl]; Net.send({ k: 'ready', slot: sl, v: Net.rdy[sl] }); Snd.ok(); return; }
     if (Game.mode === 'coop' && this.sel === 1) { this.sel = 2; if (Game.hero2 === Game.hero) Game.hero2 = SEL_HEROES.find(h => h !== Game.hero); Snd.ok(); }
     else { save(); Snd.ok(); startStage(); }
   },
-  back() { if (Game.mode === 'coop' && this.sel === 2) { this.sel = 1; Snd.blip(); } else go('MAP'); },
+  back() { if (Net.live) { if (Net.rdy[this.sel]) { Net.rdy[this.sel] = false; Net.send({ k: 'ready', slot: this.sel, v: false }); Snd.blip(); } else if (Net.host) go('MAP'); else Snd.hit(); return; } if (Game.mode === 'coop' && this.sel === 2) { this.sel = 1; Snd.blip(); } else go('MAP'); },
   tap(x, y) {
     if (inRect(SEL_START, x, y)) return this.confirm();
     if (inRect(SEL_BACK, x, y)) return this.back();
@@ -1611,6 +1662,7 @@ SCENES.SQUAD = {
   },
   update(dt) {
     this.t += dt;
+    if (Net.live) { Net.syncPicks(); if (Net.host && Net.rdy[1] && Net.rdy[2]) { Net.rdy = { 1: false, 2: false }; Game.mode = 'coop'; Snd.ok(); startStage(); return; } }
     if (pressed.ArrowLeft || pressed.KeyA || padJust(0, 14)) this.cycle(-1);
     if (pressed.ArrowRight || pressed.KeyD || padJust(0, 15)) this.cycle(1);
     if (pressed.ArrowUp || pressed.KeyW || pressed.KeyQ || padJust(0, 12) || padJust(0, 4)) this.region(-1);
@@ -1650,7 +1702,7 @@ SCENES.SQUAD = {
     ctx.restore();
     R(ctx, x + 5, y + 106, w - 10, 2, REGIONS[reg].col);
     if (is1) { R(ctx, x + 1, y - 12, 22, 12, '#14100c'); R(ctx, x + 2, y - 11, 20, 10, '#3a1c0e'); txt('1P', x + 12, y - 11, { size: 9, bold: true, align: 'center', color: '#ffa04d' }); }
-    if (is2) { R(ctx, x + w - 23, y - 12, 22, 12, '#0c1014'); R(ctx, x + w - 22, y - 11, 20, 10, '#0e2236'); txt('2P', x + w - 12, y - 11, { size: 9, bold: true, align: 'center', color: '#7fd0ff' }); }
+    if (is2) { R(ctx, x + w - 23, y - 12, 22, 12, '#0c1014'); R(ctx, x + w - 22, y - 11, 20, 10, Net.live ? '#3a3414' : '#0e2236'); txt('2P', x + w - 12, y - 11, { size: 9, bold: true, align: 'center', color: Net.live ? '#d8c24f' : '#7fd0ff' }); }
     for (const [bx, by, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
       R(ctx, dx > 0 ? bx : bx - 8, dy > 0 ? by : by - 3, 8, 3, '#7d8388'); R(ctx, dx > 0 ? bx : bx - 3, dy > 0 ? by : by - 8, 3, 8, '#7d8388'); R(ctx, dx > 0 ? bx + 1 : bx - 4, dy > 0 ? by + 1 : by - 4, 2, 2, '#c4c9cd');
     }
@@ -1693,10 +1745,10 @@ SCENES.SQUAD = {
     txt(`${REGIONS[reg].ar} (${REGIONS[reg].en})`, RG_NAME.x + RG_NAME.w / 2, S.y + 4, { size: 9, bold: true, align: 'center', color: '#2b1a0e', shadow: false, maxW: RG_NAME.w - 4 });
     // back / start
     R(ctx, SEL_BACK.x, SEL_BACK.y, SEL_BACK.w, SEL_BACK.h, '#1f1a16'); R(ctx, SEL_BACK.x + 1, SEL_BACK.y + 1, SEL_BACK.w - 2, SEL_BACK.h - 2, '#5c4a3a'); txt('◀ BACK', SEL_BACK.x + SEL_BACK.w / 2, SEL_BACK.y + 4, { size: 8, align: 'center' });
-    const on = Math.floor(this.t * 2.5) % 2 === 0, lab = Game.mode === 'coop' && this.sel === 1 ? 'NEXT ▶' : 'START ▶';
+    const on = Math.floor(this.t * 2.5) % 2 === 0, lab = Net.live ? (Net.rdy[this.sel] ? 'READY ✓' : 'READY ▶') : Game.mode === 'coop' && this.sel === 1 ? 'NEXT ▶' : 'START ▶';
     R(ctx, SEL_START.x, SEL_START.y, SEL_START.w, SEL_START.h, '#2a140b'); R(ctx, SEL_START.x + 1, SEL_START.y + 1, SEL_START.w - 2, SEL_START.h - 2, on ? TERRA : '#8a4526');
     txt(lab, SEL_START.x + SEL_START.w / 2, SEL_START.y + 3, { size: 9, bold: true, align: 'center', color: '#fff0c8' });
-    if (Game.mode === 'coop') txt(`${this.sel}P`, 66, SEL_BACK.y + 3, { size: 9, bold: true, color: this.sel === 2 ? '#7fd0ff' : '#ffa04d' });
+    if (Game.mode === 'coop') txt(`${this.sel}P`, 66, SEL_BACK.y + 3, { size: 9, bold: true, color: this.sel === 2 ? (Net.live ? NETC.p2 : '#7fd0ff') : '#ffa04d' });
   },
 };
 cv.addEventListener('wheel', e => {
@@ -1871,7 +1923,7 @@ const PICKUP_ORDER = ['H', 'S', 'TEA', 'F'];
 
 function sideInput(pid = 1) {
   const o = { mx: 0, up: false, down: false, jump: false, fire: false, ab: false };
-  const solo = Game.mode !== 'coop';
+  const solo = Game.mode !== 'coop' || Net.guest;
   if (pid === 2) {
     o.mx = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); o.up = !!keys.ArrowUp; o.down = !!keys.ArrowDown;
     o.jump = !!(pressed.Numpad0 || pressed.ShiftRight || pressed.Period);
@@ -1925,8 +1977,10 @@ class SideHero {
     for (const id in this.buffs) { this.buffs[id].t -= dt; if (this.buffs[id].t <= 0) delete this.buffs[id]; }
     if (this.charges < this.maxCh) { this.abCd -= dt; if (this.abCd <= 0) { this.charges++; this.abCd = this.charges < this.maxCh ? this.stat('cd') : 0; } }
     if (!this.alive) { this.deadT += dt; this.vy += GRAV * dt; sc.moveBody(this, this.vx * dt, this.vy * dt); this.vx *= 0.9; return; }
-    const inp = sc.finished ? { mx: 0 } : sideInput(this.pid);
-    if (this.pid === 1 && mouse.moved && !touchMode) this.mouseT = 2;
+    const inp = sc.finished ? { mx: 0 } : this.remote ? Object.assign({}, this.rin) : sideInput(this.pid);
+    if (this.remote && this.rin) { this.rin.jump = false; this.rin.ab = false; }
+    const MP = this.remote && this.rin ? { x: (this.rin.ax || 0) - sc.cam, y: this.rin.ay || 0 } : mouse;
+    if (this.remote ? (this.rin && this.rin.ma) : (this.pid === 1 && mouse.moved && !touchMode)) this.mouseT = 2;
     // movement
     this.crouch = !!(inp.down && this.onGround);
     const spd = this.stat('spd') * 1.5 * (this.crouch ? 0.35 : 1);
@@ -1942,9 +1996,9 @@ class SideHero {
     else if (inp.down && !this.onGround) { ay = 1; ax = inp.mx || 0; }
     if (this.mouseT > 0) {
       const [gx, gy] = [this.x, this.y - (this.crouch ? 10 : 19)];
-      const a = Math.round(Math.atan2(mouse.y - gy, mouse.x + sc.cam - gx) / (Math.PI / 4)) * (Math.PI / 4);
+      const a = Math.round(Math.atan2(MP.y - gy, MP.x + sc.cam - gx) / (Math.PI / 4)) * (Math.PI / 4);
       ax = Math.round(Math.cos(a)); ay = Math.round(Math.sin(a));
-      if (ay > 0 && this.onGround) { ay = 0; ax = ax || Math.sign(mouse.x + sc.cam - gx) || this.facing; }
+      if (ay > 0 && this.onGround) { ay = 0; ax = ax || Math.sign(MP.x + sc.cam - gx) || this.facing; }
       if (ax) this.facing = ax;
     }
     if (this.crouch && ay < 0) ay = 0;
@@ -2708,7 +2762,7 @@ const MBanner = {
   },
 };
 function drawAmmoHUD(sc) {
-  const h = sc.heroes[0]; if (!h) return;
+  const h = Net.guest && sc.heroes[1] ? sc.heroes[1] : sc.heroes[0]; if (!h) return;
   R(ctx, 0, 254, W, 16, 'rgba(20,14,10,0.8)'); R(ctx, 0, 254, W, 1, '#C46B43');
   const items = [];
   if (sc.lootTotal) items.push(['hChest', `${sc.lootGot}/${sc.lootTotal}`, 1, '#ffd24d']);
@@ -2822,7 +2876,7 @@ SCENES.S11 = {
     FX.reset(); this.lobs = []; this.timers = []; this.markers = []; this.bullets = []; this.enemyLobs = []; this.grenades = []; this.puddles = []; this.pickups = []; this.rollers = [];
     this.t = 0; this.cam = 0; this.camMin = 0; this.camMax = WORLD_W - W; this.finished = false; this.shake = 0; this.rescued = 0; this.score = 0; this.order = 'follow';
     this.heroes = [new SideHero(Game.hero, Game.loadout[Game.hero], 1)];
-    if (Game.mode === 'coop') { const h2 = new SideHero(Game.hero2, Game.loadout[Game.hero2], 2); h2.x = 34; this.heroes.push(h2); }
+    if (Game.mode === 'coop') { const h2 = new SideHero(Game.hero2, Game.loadout[Game.hero2], 2); h2.x = 34; this.heroes.push(h2); if (Net.host) { h2.remote = true; h2.rin = Net.newRin(); } }
     this.members = this.heroes;
     this.enemies = [];
     this.boss = C.boss();
@@ -3185,11 +3239,13 @@ SCENES.S11 = {
 };
 
 function drawHeroPanel(h, ox) {
-  const w = h.weapon(), col = h.pid === 2 ? '#66ccff' : '#ffd24d';
-  panel(ox, 2, 196, 40, 'rgba(13,11,10,0.88)', col);
+  const w = h.weapon(), col = h.pid === 2 ? (Net.live ? NETC.p2 : '#66ccff') : '#ffd24d', talk = Net.live && Net.speaking(h.pid);
+  if (talk) { ctx.globalAlpha = 0.35 + 0.3 * Math.max(Net.mic.lvl, Net.rem.lvl); R(ctx, ox - 2, 0, 200, 44, NETC.green); ctx.globalAlpha = 1; }
+  panel(ox, 2, 196, 40, 'rgba(13,11,10,0.88)', talk ? NETC.green : col);
   R(ctx, ox + 3, 5, 26, 34, REGIONS[h.region].col);
   if (SPR.sheet) { const pc = SPR.sheet.portrait[h.role]; ctx.save(); ctx.beginPath(); ctx.rect(ox + 4, 6, 24, 32); ctx.clip(); ctx.drawImage(pc, Math.round(ox + 16 - pc.width / 2), 6); ctx.restore(); }
   txt(`${h.pid}P`, ox + 4, 5, { size: 7, color: col, bold: true });
+  if (Net.live) { const on = h.pid === Net.mySlot(); txt(on ? 'YOU' : 'NET', ox + 33, 3, { size: 6, color: col, bold: true }); }
   txt(h.name, ox + 106, 3, { size: 10, align: 'right', bold: true, maxW: 74 });
   txt(h.nameEn, ox + 34, 15, { size: 7, color: '#bfa680', maxW: 80 });
   bar(ox + 34, 25, 76, 5, h.hp / h.maxHp, h.hp / h.maxHp < 0.3 ? '#e64033' : '#59d959');
@@ -3439,7 +3495,7 @@ SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
     this.t = 0; this.cam = 0; this.camMin = 0; this.camMax = 0; this.finished = false; this.shake = 0; this.rescued = 0; this.score = 0; this.order = 'follow'; this.road = 0; this.speed = 300; this.hurtT = 0;
     this.floorY = TRK.floor; this.lobFloor = TRK.floor; this.cab = { x: TRK.cabX, y: TRK.cabY, w: 46, h: 26 };
     this.heroes = [new SideHero(Game.hero, Game.loadout[Game.hero], 1)]; this.heroes[0].x = 70; this.heroes[0].y = TRK.floor;
-    if (Game.mode === 'coop') { const h2 = new SideHero(Game.hero2, Game.loadout[Game.hero2], 2); h2.x = 44; h2.y = TRK.floor; this.heroes.push(h2); }
+    if (Game.mode === 'coop') { const h2 = new SideHero(Game.hero2, Game.loadout[Game.hero2], 2); h2.x = 44; h2.y = TRK.floor; this.heroes.push(h2); if (Net.host) { h2.remote = true; h2.rin = Net.newRin(); } }
     this.members = this.heroes; this.enemies = []; this.solids = []; this.props = []; this.hostages = []; this.waves = [];
     this.boss = new CmdVehicle(); this.bossStarted = false; this.bossUI = { on: false, name: 'المارشال برعي', hp: 1, max: 1, phase: 1 };
     this.wali = makeWali(); this.cameo = makeCameo();
@@ -3538,7 +3594,7 @@ SCENES.CREDITS = {
   },
   len() { return this.lines().reduce((a, l) => a + (l[0] === 'g' ? l[1] : l[0] === 't' ? 22 : 13), 0) / 18 + 7; },
   draw() {
-    ctx.drawImage(mcBackdrop(), 0, 0);
+    ctx.drawImage((missionImg.ok && fitImage(missionImg)) || mcBackdrop(), 0, 0);
     for (const p of this.fw) { ctx.globalAlpha = clamp(1 - p.t / p.life, 0, 1); R(ctx, p.x, p.y, 2, 2, p.c); } ctx.globalAlpha = 1;
     R(ctx, 70, 14, 340, 242, '#17110d'); R(ctx, 72, 16, 336, 238, '#6B705C'); R(ctx, 76, 20, 328, 230, '#F4EFE6');
     for (let y = 22; y < 248; y += 4) R(ctx, 78, y, 324, 1, 'rgba(92,64,51,0.06)');
@@ -3686,7 +3742,7 @@ SCENES.MISSION_COMPLETE = {
   },
   draw() {
     const r = this.r, t = this.t, hero = r.hero != null ? r.hero : 0, reg = r.region || 0;
-    ctx.drawImage(mcBackdrop(), 0, 0);
+    ctx.drawImage((missionImg.ok && fitImage(missionImg)) || mcBackdrop(), 0, 0);
     // string lights
     ctx.strokeStyle = '#2a1a10'; ctx.beginPath(); for (let x = 0; x <= W; x += 8) { const y = 60 + Math.sin(x / 480 * Math.PI) * 14; x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke();
     for (let x = 12; x < W; x += 24) { const y = 62 + Math.sin(x / 480 * Math.PI) * 14, on = Math.floor(t * 3 + x / 24) % 3; R(ctx, x - 1, y, 3, 4, on ? '#ffe9a0' : '#ffb84d'); }
@@ -3771,6 +3827,466 @@ SCENES.MISSION_COMPLETE = {
 };
 
 // ---------------------------------------------------------------- pause
+// ================================================================ ONLINE 2P CO-OP (PeerJS) + LIVE VOICE
+// Host runs the whole simulation (1P). Guest (2P) sends inputs and renders 30Hz snapshots. Dossier-styled lobby on the title screen.
+const NETC = { terra: '#C46B43', brown: '#5C4033', olive: '#6B705C', paper: '#F4EFE6', p2: '#b8a640', green: '#4dff7a' };
+const PEER_SRC = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+const NET_FWD = new Set(['MAP', 'SQUAD', 'LOADING', 'S11', 'S16', 'MISSION_COMPLETE', 'RESULT', 'CREDITS']);
+const NET_SCALARS = ['t', 'camMin', 'camMax', 'shake', 'rescued', 'score', 'lootGot', 'lootPts', 'lootTotal', 'bossStarted', 'finished', 'frozen', 'road', 'speed', 'hurtT', 'order'];
+const NET_OBJS = ['bossUI', 'cameo', 'wali', 'loot', 'cab', 'truck'];
+const NET_PLAIN = ['bullets', 'enemyLobs', 'grenades', 'puddles', 'pickups', 'rollers', 'actors', 'markers', 'lobs'];
+const NET_MERGE = ['props', 'hostages'];
+const NET_SKIP = new Set(['st', 'owner', 'hit', 'set', 'ai', 'target', 'tg', 'by', 'src', 'parent', 'sc', 'rider', 'holder', 'hero', 'victim', 'lastHit', 'fn', 'onLand']);
+const NET_CLS = { SideEnemy, ChaseMoto, ChaseLorry };
+function nsv(v, d) {   // snapshot-encode: rounded numbers, plain data only
+  const t = typeof v;
+  if (t === 'number') return isFinite(v) ? Math.round(v * 10) / 10 : (v > 0 ? 1e9 : -1e9);
+  if (v == null || t === 'boolean' || t === 'string') return v;
+  if (t !== 'object' || d > 3) return undefined;
+  if (typeof HTMLElement !== 'undefined' && v instanceof HTMLElement) return undefined;
+  if (Array.isArray(v)) return v.length > 64 ? undefined : v.map(x => { const r = nsv(x, d + 1); return r === undefined ? null : r; });
+  const o = {};
+  for (const k of Object.keys(v)) { if (k[0] === '_' || NET_SKIP.has(k)) continue; const r = nsv(v[k], d + 1); if (r !== undefined) o[k] = r; }
+  return o;
+}
+function ndc(v) {
+  if (typeof v === 'number') return v >= 1e9 ? Infinity : v <= -1e9 ? -Infinity : v;
+  if (Array.isArray(v)) return v.map(ndc);
+  if (v && typeof v === 'object') { const o = {}; for (const k in v) o[k] = ndc(v[k]); return o; }
+  return v;
+}
+const Net = {
+  role: null, live: false, status: 'idle', err: '', peer: null, conn: null, code: '', rid: '', mine: null, out: null, inc: null,
+  rdy: { 1: false, 2: false }, evq: [], rec: false, depth: 0, acc: 0, nid: 0, pend: null, force: false, lastPick: '', toast: null, mouseT: 0, ia: 0,
+  latch: { jump: false, ab: false, cam: false }, partnerMic: false, _libCb: null,
+  mic: { on: false, stream: null, ana: null, lvl: 0, pending: false }, rem: { stream: null, ana: null, lvl: 0, el: null },
+  get guest() { return this.live && this.role === 'guest'; },
+  get host() { return this.live && this.role === 'host'; },
+  mySlot() { return this.role === 'guest' ? 2 : 1; },
+  link() { return window.location.origin + window.location.pathname + '?room=' + this.code; },
+  say(s, t = 3.5) { this.toast = { s, t }; },
+  lib(cb) {
+    if (window.Peer) return cb(null);
+    if (this._libCb) { this._libCb.push(cb); return; }
+    this._libCb = [cb];
+    const done = e => { const l = this._libCb || []; this._libCb = null; l.forEach(f => f(e)); };
+    const s = document.createElement('script'); s.src = PEER_SRC; s.async = true;
+    s.onload = () => done(window.Peer ? null : 'lib'); s.onerror = () => done('lib');
+    document.head.appendChild(s);
+  },
+  fail(msg) { this.status = 'error'; this.err = msg; try { this.peer && this.peer.destroy(); } catch (_) { } this.peer = null; },
+  closeAll(keepMic) {
+    try { this.conn && this.conn.close(); } catch (_) { } try { this.peer && this.peer.destroy(); } catch (_) { }
+    this.conn = this.peer = this.out = this.inc = null; this.rid = '';
+    if (!keepMic) this.stopMic();
+    const R = this.rem; if (R.el) { try { R.el.srcObject = null; } catch (_) { } } R.stream = null; R.ana = null; R.lvl = 0;
+    this.partnerMic = false; this.pend = null; this.evq.length = 0; this.rec = false;
+  },
+  restore() { if (this.mine) { Game.hero = this.mine.hero; Game.hero2 = this.mine.hero2; Game.loadout = this.mine.loadout; Game.mode = this.mine.mode; this.mine = null; } },
+  leave() { try { this.send({ k: 'bye' }); } catch (_) { } this.closeAll(); this.restore(); this.live = false; this.role = null; this.status = 'idle'; this.err = ''; this.rdy = { 1: false, 2: false }; },
+  newCode() { return String(Math.floor(1000 + Math.random() * 9000)); },
+  startHost() {
+    this.closeAll(true); this.restore(); this.live = false; this.role = 'host'; this.status = 'connecting'; this.err = ''; this.code = '';
+    this.lib(e => { if (e) return this.fail('تعذر تحميل PeerJS — اتأكد من النت'); this.tryHost(0); });
+  },
+  tryHost(n) {
+    const c = 'ARKA-' + this.newCode(); this.code = c; let p;
+    try { p = new Peer('harastorm-' + c.toLowerCase(), { debug: 0 }); } catch (e) { return this.fail('تعذر إنشاء الغرفة'); }
+    this.peer = p;
+    p.on('open', () => { if (this.peer === p && !this.live) this.status = 'waiting'; });
+    p.on('connection', conn => { if (this.peer !== p) return; if (this.conn && this.conn.open) { try { conn.close(); } catch (_) { } return; } this.attach(conn); });
+    p.on('call', call => this.onCall(call));
+    p.on('error', err => { if (this.peer !== p) return; if (err && err.type === 'unavailable-id' && n < 6) { try { p.destroy(); } catch (_) { } this.peer = null; this.tryHost(n + 1); } else if (!this.live) this.fail('مشكلة في السيرفر (' + ((err && err.type) || '?') + ')'); });
+  },
+  startJoin(digits) {
+    const d = String(digits).replace(/\D/g, '').slice(0, 4);
+    if (d.length < 4) { this.err = 'اكتب ٤ أرقام'; return; }
+    this.closeAll(true); this.restore(); this.live = false; this.role = 'guest'; this.status = 'connecting'; this.err = ''; this.code = 'ARKA-' + d;
+    this.lib(e => {
+      if (e) return this.fail('تعذر تحميل PeerJS — اتأكد من النت');
+      let p; try { p = new Peer({ debug: 0 }); } catch (x) { return this.fail('تعذر الاتصال'); }
+      this.peer = p; let to = 0;
+      p.on('open', () => {
+        if (this.peer !== p) return;
+        const conn = p.connect('harastorm-' + this.code.toLowerCase(), { reliable: true }); this.attach(conn);
+        to = setTimeout(() => { if (this.peer === p && !this.live) this.fail('الغرفة مش بترد'); }, 12000);
+      });
+      p.on('call', call => this.onCall(call));
+      p.on('error', err => { if (this.peer !== p) return; clearTimeout(to); if (!this.live) this.fail(err && err.type === 'peer-unavailable' ? 'الغرفة مش موجودة' : 'مشكلة في الاتصال'); });
+    });
+  },
+  attach(conn) {
+    this.conn = conn; this.rid = conn.peer;
+    const onOpen = () => {
+      if (this.conn !== conn || this.live) return;
+      this.live = true; this.status = 'connected'; this.err = '';
+      this.mine = { hero: Game.hero, hero2: Game.hero2, loadout: Game.loadout.slice(), mode: Game.mode };
+      Game.mode = 'coop'; this.rdy = { 1: false, 2: false }; this.lastPick = '';
+      this.send({ k: 'hi', mic: this.mic.on });
+      if (this.mic.stream) this.callPartner();
+    };
+    conn.on('open', onOpen); if (conn.open) onOpen();
+    conn.on('data', m => this.onMsg(m));
+    conn.on('close', () => this.onClose(conn)); conn.on('error', () => this.onClose(conn));
+  },
+  onClose(conn) {
+    if (this.conn !== conn) return;
+    const was = this.live, role = this.role;
+    this.closeAll(); this.live = false; this.status = 'closed';
+    if (was) {
+      this.say(role === 'guest' ? 'الهوست فصل' : 'الشريك فصل', 4);
+      if (role === 'guest') { this.restore(); this.role = null; this.status = 'idle'; this.force = true; fadeTo = null; fade = 0; setScene('TITLE'); this.force = false; }
+      else { this.restore(); this.status = 'idle'; }
+    } else if (this.status === 'closed') { this.status = 'error'; this.err = 'الاتصال اتقفل'; }
+  },
+  send(m) { try { if (this.conn && this.conn.open) this.conn.send(m); } catch (_) { } },
+  onMsg(m) {
+    if (!m || !m.k) return;
+    switch (m.k) {
+      case 'hi': this.partnerMic = !!m.mic; break;
+      case 'mic': this.partnerMic = !!m.on; break;
+      case 'bye': if (this.conn) this.onClose(this.conn); break;
+      case 'scene': if (this.role === 'guest') this.follow(m); break;
+      case 'pick': this.onPick(m); break;
+      case 'ready': this.rdy[m.slot] = !!m.v; break;
+      case 'in': if (this.role === 'host') this.onInput(m); break;
+      case 'snap': if (this.role === 'guest') { if (this.pend) m.ev = (this.pend.ev || []).concat(m.ev || []); this.pend = m; } break;
+    }
+  },
+  follow(m) {
+    Lobby.open = false;
+    Game.stageId = m.stageId || Game.stageId; Game.mode = 'coop';
+    if (m.name === 'SQUAD') Game.hero = m.hero; else if (m.hero != null) { Game.hero = m.hero; Game.hero2 = m.hero2; }
+    if (m.result) Game.result = m.result;
+    this.force = true; fadeTo = null; fade = 0; setScene(m.name); this.force = false;
+  },
+  onScene(name) {
+    this.rec = false; this.acc = 0; this.pend = null;
+    if (name === 'TITLE') { if (this.role && !this.force) this.leave(); return; }
+    if (this.host && NET_FWD.has(name)) this.send({ k: 'scene', name, stageId: Game.stageId, hero: Game.hero, hero2: Game.hero2, result: (name === 'MISSION_COMPLETE' || name === 'RESULT') ? Game.result : undefined });
+  },
+  onPick(m) {
+    if (m.slot === 1) { Game.hero = m.hero; if (this.role === 'guest') { if (Game.hero2 === Game.hero) Game.hero2 = SEL_HEROES.find(h => h !== Game.hero); } }
+    else if (this.role === 'host') { if (m.hero === Game.hero) { this.lastPick = ''; return; } Game.hero2 = m.hero; }
+    if (m.region != null) Game.loadout[m.hero] = m.region;
+  },
+  syncPicks() {
+    const s = this.mySlot(), h = s === 1 ? Game.hero : Game.hero2, o = s === 1 ? Game.hero2 : Game.hero;
+    if (s === 2 && h === o) { Game.hero2 = SEL_HEROES.find(x => x !== Game.hero); return; }
+    const key = h + ':' + Game.loadout[h];
+    if (key !== this.lastPick) { this.lastPick = key; this.rdy[s] = false; this.send({ k: 'pick', slot: s, hero: h, region: Game.loadout[h] }); this.send({ k: 'ready', slot: s, v: false }); }
+  },
+  newRin() { return { mx: 0, up: false, down: false, jump: false, fire: false, ab: false, ma: false, ax: 0, ay: 0 }; },
+  onInput(m) {
+    const sc = scene; if (!sc || !sc.heroes) return;
+    const h = sc.heroes.find(x => x.remote); if (!h || !h.rin) return; const r = h.rin;
+    r.mx = m.mx | 0; r.up = !!m.up; r.down = !!m.down; r.fire = !!m.fire; r.ma = !!m.ma; r.ax = +m.ax || 0; r.ay = +m.ay || 0;
+    if (m.jump) r.jump = true; if (m.ab) r.ab = true;
+    if (m.cam && sc.cameo && !sc.cameo.used && !sc.cameo.active) cameoTrigger(sc, false);
+  },
+  // ---------------- host: snapshot at 30Hz
+  tickHost(sc, dt) {
+    this.rec = true; this.acc += dt; if (this.acc < 1 / 30) return; this.acc = Math.min(this.acc - 1 / 30, 0.03);
+    const m = { k: 'snap', cam: nsv(sc.cam, 0) };
+    for (const k of NET_SCALARS) if (sc[k] !== undefined) m[k] = nsv(sc[k], 0);
+    for (const k of NET_OBJS) if (sc[k]) m[k] = nsv(sc[k], 0);
+    m.hs = sc.heroes.map(h => nsv(h, 0));
+    m.en = sc.enemies.slice(0, 40).map(e => { const s = nsv(e, 0); s._c = e.constructor.name; s._i = e._nid || (e._nid = ++this.nid); return s; });
+    if (sc.boss) m.bs = nsv(sc.boss, 0);
+    for (const k of NET_PLAIN) if (sc[k]) m[k] = sc[k].slice(0, 80).map(x => nsv(x, 1));
+    for (const k of NET_MERGE) if (sc[k]) m[k] = sc[k].map(x => nsv(x, 1));
+    m.so = []; if (sc.solids) sc.solids.forEach((s, i) => { if (s.hits || s.burst) m.so.push([i, nsv({ hits: s.hits, burst: s.burst, burstAt: s.burstAt }, 1)]); });
+    m.ev = this.evq.splice(0, 60);
+    this.send(m);
+  },
+  // ---------------- guest: input out, snapshot in
+  put(t, s, smooth) {
+    for (const k in s) { if (smooth && (k === 'x' || k === 'y')) continue; t[k] = ndc(s[k]); }
+    if (smooth) {
+      t._tx = ndc(s.x); t._ty = ndc(s.y);
+      if (typeof t.x !== 'number' || Math.abs(t.x - t._tx) > 60) t.x = t._tx; if (typeof t.y !== 'number' || Math.abs(t.y - t._ty) > 60) t.y = t._ty;
+    }
+  },
+  apply(sc, m) {
+    if (m.cam != null) { sc.camT = m.cam; if (sc.cam === 0 && sc.camMin === 0) sc.cam = m.cam; }
+    for (const k of NET_SCALARS) if (k in m) sc[k] = ndc(m[k]);
+    for (const k of NET_OBJS) if (m[k]) { if (sc[k] && typeof sc[k] === 'object') Object.assign(sc[k], ndc(m[k])); else sc[k] = ndc(m[k]); }
+    (m.hs || []).forEach((s, i) => { const h = sc.heroes[i]; if (h) this.put(h, s, true); });
+    const map = sc._nm || (sc._nm = new Map()), seen = new Set(), list = [];
+    for (const s of m.en || []) {
+      let e = map.get(s._i); const C = NET_CLS[s._c] || SideEnemy;
+      if (!e || e.constructor !== C) { e = Object.create(C.prototype); map.set(s._i, e); }
+      this.put(e, s, true); seen.add(s._i); list.push(e);
+    }
+    for (const id of [...map.keys()]) if (!seen.has(id)) map.delete(id);
+    sc.enemies = list;
+    if (m.bs && sc.boss) this.put(sc.boss, m.bs, true);
+    for (const k of NET_PLAIN) if (m[k]) sc[k] = m[k].map(ndc);
+    for (const k of NET_MERGE) if (m[k] && sc[k]) m[k].forEach((s, i) => { if (sc[k][i]) Object.assign(sc[k][i], ndc(s)); });
+    for (const [i, o] of m.so || []) if (sc.solids[i]) Object.assign(sc.solids[i], ndc(o));
+    for (const e of m.ev || []) this.replay(e);
+  },
+  replay(e) {
+    try {
+      if (e[0] === 's') { if (Snd[e[1]]) Snd[e[1]](...e[2]); }
+      else if (e[0] === 'v') Voice.play(e[1]);
+      else if (e[0] === 'fx') FX.add(ndc(e[1]));
+      else if (e[0] === 'mb') MBanner.show(...e[1]);
+      else if (e[0] === 'bn') Banner.set(...e[1]);
+    } catch (_) { }
+  },
+  tickGuest(sc, dt) {
+    if (this.pend) { const m = this.pend; this.pend = null; this.apply(sc, m); }
+    sc.t += dt; if (sc.camT != null) sc.cam += (sc.camT - sc.cam) * Math.min(1, dt * 14);
+    const k = Math.min(1, dt * 16);
+    for (const e of [...sc.heroes, ...sc.enemies, sc.boss]) if (e) {
+      if (e._tx != null) { e.x += (e._tx - e.x) * k; e.y += (e._ty - e.y) * k; }
+      if (typeof e.anim === 'number') e.anim += dt;
+    }
+    for (const b of sc.bullets) { b.x += (b.vx || 0) * dt; b.y += (b.vy || 0) * dt; }
+    for (const g of sc.grenades) { g.vy += GRAV * dt; g.x += g.vx * dt; g.y += g.vy * dt; }
+    for (const g of sc.enemyLobs) { g.vy += GRAV * dt; g.x += g.vx * dt; g.y += g.vy * dt; }
+    for (const l of sc.lobs) l.t += dt;
+    FX.update(dt);
+    // my controls -> host (30Hz); edge presses are latched until the next packet
+    const i = sideInput(1);
+    if (mouse.moved && !touchMode) this.mouseT = 2; this.mouseT = Math.max(0, this.mouseT - dt);
+    if (i.jump) this.latch.jump = true; if (i.ab) this.latch.ab = true; if (pressed.KeyC || vpad.cameo) this.latch.cam = true;
+    this.ia += dt;
+    if (this.ia >= 1 / 30) {
+      this.ia = Math.min(this.ia - 1 / 30, 0.03);
+      this.send({ k: 'in', mx: i.mx, up: i.up, down: i.down, fire: i.fire, jump: this.latch.jump, ab: this.latch.ab, cam: this.latch.cam, ma: this.mouseT > 0 && !touchMode, ax: Math.round(mouse.x + sc.cam), ay: Math.round(mouse.y) });
+      this.latch.jump = this.latch.ab = this.latch.cam = false;
+    }
+  },
+  // ---------------- voice chat (WebRTC audio through PeerJS media calls)
+  speaking(pid) { return this.mySlot() === pid ? (this.mic.on && this.mic.lvl > 0.12) : (this.partnerMic && this.rem.lvl > 0.12); },
+  analyser(stream) {
+    try {
+      const ac = Snd.ac || (this.ac2 = this.ac2 || new (window.AudioContext || window.webkitAudioContext)());
+      const src = ac.createMediaStreamSource(stream), an = ac.createAnalyser(); an.fftSize = 256; src.connect(an);
+      return { an, buf: new Uint8Array(an.fftSize), src };
+    } catch (e) { return null; }
+  },
+  level(a) {
+    if (!a) return 0;
+    try { a.an.getByteTimeDomainData(a.buf); let s = 0; for (let i = 0; i < a.buf.length; i++) { const v = (a.buf[i] - 128) / 128; s += v * v; } return Math.min(1, Math.sqrt(s / a.buf.length) * 5); } catch (e) { return 0; }
+  },
+  tickMic(dt) {
+    const M = this.mic, R = this.rem, ac = Snd.ac || this.ac2; if (ac && ac.state === 'suspended') ac.resume().catch(() => { });
+    const a = M.on ? this.level(M.ana) : 0, b = this.partnerMic ? this.level(R.ana) : 0;
+    M.lvl = Math.max(a, M.lvl - dt * 3); R.lvl = Math.max(b, R.lvl - dt * 3);
+    if (this.toast) { this.toast.t -= dt; if (this.toast.t <= 0) this.toast = null; }
+  },
+  micToggle() {
+    const M = this.mic;
+    if (M.pending) return;
+    if (M.on) { M.on = false; M.stream && M.stream.getAudioTracks().forEach(t => t.enabled = false); this.send({ k: 'mic', on: false }); return; }
+    if (M.stream) { M.on = true; M.stream.getAudioTracks().forEach(t => t.enabled = true); this.send({ k: 'mic', on: true }); this.callPartner(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { this.say('المايك مش متاح في المتصفح ده'); return; }
+    M.pending = true;
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(st => {
+      M.pending = false; M.stream = st; M.on = true; M.ana = this.analyser(st); this.send({ k: 'mic', on: true }); this.callPartner();
+    }).catch(() => { M.pending = false; this.say('المايك اتمنع — اسمح بالمايك من المتصفح'); });
+  },
+  stopMic() { const M = this.mic; if (M.stream) M.stream.getTracks().forEach(t => { try { t.stop(); } catch (_) { } }); M.stream = null; M.ana = null; M.on = false; M.lvl = 0; M.pending = false; },
+  callPartner() {
+    if (!this.peer || !this.rid || !this.mic.stream || this.out || !this.live) return;
+    try { const c = this.peer.call(this.rid, this.mic.stream); if (!c) return; this.out = c; c.on('close', () => { if (this.out === c) this.out = null; }); c.on('error', () => { if (this.out === c) this.out = null; }); } catch (e) { }
+  },
+  onCall(call) {
+    try { call.answer(); } catch (e) { return; }
+    this.inc = call; call.on('stream', st => this.playRemote(st));
+  },
+  playRemote(st) {
+    const R = this.rem; if (R.stream === st) return; R.stream = st;
+    if (!R.el) { R.el = document.createElement('audio'); R.el.autoplay = true; R.el.style.display = 'none'; document.body.appendChild(R.el); }
+    R.el.srcObject = st; try { const p = R.el.play(); p && p.catch && p.catch(() => { }); } catch (_) { }
+    R.ana = this.analyser(st);
+  },
+  overlay() {
+    if (this.toast) { const w = 220; panel(W / 2 - w / 2, 96, w, 22, NETC.paper, NETC.brown); R(ctx, W / 2 - w / 2 + 3, 99, w - 6, 16, NETC.terra); ltxt(this.toast.s, W / 2, 102, { size: 9, align: 'center', bold: true, color: NETC.paper, maxW: w - 12 }); }
+    if (this.guest && sceneName === 'MAP') { panel(W / 2 - 110, 118, 220, 22, NETC.paper, NETC.brown); ltxt('الهوست بيختار المرحلة…', W / 2, 124, { size: 9, align: 'center', bold: true, color: NETC.brown, shadow: false }); }
+    if (this.live && sceneName === 'SQUAD') this.squadStatus();
+  },
+  squadStatus() {
+    [1, 2].forEach(s => {
+      const x = 6, y = 8 + (s - 1) * 15, me = this.mySlot() === s, ok = this.rdy[s], col = s === 2 ? NETC.p2 : '#ffa04d';
+      R(ctx, x, y, 112, 13, '#14110d'); R(ctx, x + 1, y + 1, 110, 11, ok ? '#35502c' : '#3a3226');
+      ltxt(`${s}P${me ? ' (إنت)' : ''}`, x + 4, y + 2, { size: 8, bold: true, color: col });
+      ltxt(ok ? 'جاهز ✓' : 'بيختار…', x + 108, y + 2, { size: 8, align: 'right', color: ok ? '#9dff7a' : '#bfa680' });
+      if (this.speaking(s)) { ctx.strokeStyle = NETC.green; ctx.strokeRect(x + 0.5, y + 0.5, 111, 12); }
+    });
+  },
+};
+(function () {   // mirror host-side effects (sound, voice, FX, banners) to the guest
+  const wrap = (obj, name, tag) => {
+    const f = obj[name]; if (typeof f !== 'function') return;
+    obj[name] = function (...a) { if (Net.rec && Net.depth === 0 && Net.evq.length < 200) Net.evq.push(tag(name, a)); Net.depth++; try { return f.apply(this, a); } finally { Net.depth--; } };
+  };
+  ['gun', 'shot', 'eshot', 'boom', 'coin', 'chair', 'hit', 'tea', 'wali', 'fanfare', 'shockwave', 'megaphone', 'butane', 'dish', 'honk', 'ability', 'tone'].forEach(n => wrap(Snd, n, (nm, a) => ['s', nm, a.map(x => nsv(x, 2))]));
+  wrap(Voice, 'play', (nm, a) => ['v', a[0]]);
+  wrap(MBanner, 'show', (nm, a) => ['mb', a.map(x => nsv(x, 2))]);
+  wrap(Banner, 'set', (nm, a) => ['bn', a.map(x => nsv(x, 2))]);
+  const fa = FX.add; FX.add = function (o) { if (Net.rec && Net.evq.length < 200) { const s = nsv(o, 1); if (s) Net.evq.push(['fx', s]); } return fa.call(this, o); };
+})();
+
+// ---------------------------------------------------------------- dossier lobby modal (title screen)
+const TITLE_1P = { x: 129, y: 200, w: 86, h: 19 }, TITLE_2P = { x: 221, y: 200, w: 130, h: 19 };
+const ARX = /[\u0600-\u06FF]/;
+function ltxt(s, x, y, o) { txt(ARX.test(s) ? '\u2067' + s + '\u2069' : s, x, y, o); }
+function dBtn(r, label, o = {}) {
+  const hot = o.enabled !== false && mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h && !touchMode;
+  const fill = o.enabled === false ? '#9a9486' : o.alt ? (hot ? '#7f8568' : NETC.olive) : (hot ? '#d77c52' : NETC.terra);
+  R(ctx, r.x, r.y, r.w, r.h, NETC.brown); R(ctx, r.x + 1, r.y + 1, r.w - 2, r.h - 2, fill); R(ctx, r.x + 1, r.y + 1, r.w - 2, 1, 'rgba(255,255,255,0.25)');
+  if (o.on) { ctx.strokeStyle = NETC.paper; ctx.strokeRect(r.x + 2.5, r.y + 2.5, r.w - 5, r.h - 5); }
+  ltxt(label, r.x + r.w / 2, r.y + Math.round((r.h - (o.size || 9)) / 2) - 1, { size: o.size || 9, align: 'center', bold: true, color: NETC.paper, maxW: r.w - 6, shadow: false });
+}
+const Lobby = {
+  open: false, tab: 'menu', digits: '', copied: 0, t: 0,
+  R: { card: { x: 50, y: 26, w: 380, h: 214 }, close: { x: 392, y: 30, w: 34, h: 16 }, tc: { x: 62, y: 56, w: 178, h: 20 }, tj: { x: 244, y: 56, w: 178, h: 20 },
+    copy: { x: 145, y: 168, w: 190, h: 20 }, go: { x: 145, y: 160, w: 190, h: 20 }, start: { x: 145, y: 160, w: 190, h: 22 }, mic: { x: 62, y: 212, w: 150, h: 20 } },
+  show(tab) { this.open = true; this.tab = tab || 'menu'; this.t = 0; },
+  joinFromUrl(q) { const d = (String(q).match(/(\d{4})/) || [])[1]; this.open = true; this.tab = 'join'; this.digits = d || ''; },
+  key(i) { return { x: 76 + i * 30, y: 128, w: 28, h: 20 }; },
+  close() { this.open = false; if (Net.role) Net.leave(); this.tab = 'menu'; this.digits = ''; },
+  copyLink() {
+    const t = Net.link();
+    const fb = () => { try { const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); } catch (_) { } };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(fb); else fb(); } catch (_) { fb(); }
+    this.copied = 1.6; Snd.ok();
+  },
+  submitJoin() { if (this.digits.length === 4 && Net.status !== 'connecting') { Net.startJoin(this.digits); Snd.ok(); } else Snd.hit(); },
+  update(dt) {
+    this.t += dt; this.copied = Math.max(0, this.copied - dt);
+    const R_ = this.R, hit = r => inRect(r, mouse.x, mouse.y);
+    if (pressed.Escape) { this.close(); return; }
+    if (pressed.KeyV && Net.live) Net.micToggle();
+    if (this.tab === 'join' && !Net.live) { if (pressed.Enter || pressed.NumpadEnter) this.submitJoin(); if (pressed.Backspace) this.digits = this.digits.slice(0, -1); }
+    if (Net.host && (pressed.Enter || pressed.NumpadEnter)) { this.start(); return; }
+    if (!mouse.click) return; mouse.click = false;
+    if (hit(R_.close)) { this.close(); return; }
+    if (hit(R_.mic)) { Net.micToggle(); Snd.blip(); return; }
+    if (Net.live) { if (Net.host && hit(R_.start)) this.start(); return; }
+    if (hit(R_.tc)) { this.tab = 'create'; Snd.blip(); if (!Net.role || Net.role !== 'host' || Net.status === 'error' || Net.status === 'idle') Net.startHost(); return; }
+    if (hit(R_.tj)) { if (this.tab !== 'join') { Net.closeAll(true); Net.role = null; Net.status = 'idle'; Net.err = ''; } this.tab = 'join'; Snd.blip(); return; }
+    if (this.tab === 'create' && hit(R_.copy) && Net.code) { this.copyLink(); return; }
+    if (this.tab === 'join') {
+      if (hit(R_.go)) { this.submitJoin(); return; }
+      for (let i = 0; i < 11; i++) if (inRect(this.key(i), mouse.x, mouse.y)) { if (i === 10) this.digits = this.digits.slice(0, -1); else this.digits = (this.digits + String((i + 1) % 10)).slice(0, 4); Snd.blip(); return; }
+    }
+  },
+  start() { if (!Net.host) return; this.open = false; Snd.ok(); Game.mode = 'coop'; go('MAP'); },
+  draw() {
+    const c = this.R.card;
+    R(ctx, 0, 0, W, H, 'rgba(14,9,6,0.72)');
+    R(ctx, c.x - 2, c.y - 2, c.w + 4, c.h + 4, '#2a1a12'); R(ctx, c.x, c.y, c.w, c.h, NETC.brown); R(ctx, c.x + 2, c.y + 2, c.w - 4, c.h - 4, NETC.paper);
+    ctx.strokeStyle = NETC.olive; ctx.lineWidth = 1; ctx.setLineDash([3, 2]); ctx.strokeRect(c.x + 6.5, c.y + 28.5, c.w - 13, c.h - 36); ctx.setLineDash([]);
+    R(ctx, c.x + 2, c.y + 2, c.w - 4, 22, NETC.terra); R(ctx, c.x + 2, c.y + 24, c.w - 4, 2, NETC.brown);
+    ltxt('ملف عمليات مشترك  ·  2P CO-OP ONLINE', c.x + c.w / 2, c.y + 6, { size: 11, bold: true, align: 'center', color: NETC.paper, shadow: false });
+    for (const [rx, ry] of [[c.x + 6, c.y + 6], [c.x + c.w - 6, c.y + 6], [c.x + 6, c.y + c.h - 6], [c.x + c.w - 6, c.y + c.h - 6]]) { disc(ctx, rx, ry, 2.4, NETC.brown); disc(ctx, rx, ry, 1.4, '#b7a98d'); }
+    dBtn(this.R.close, '✕', { alt: true });
+    const live = Net.live;
+    dBtn(this.R.tc, 'إنشاء غرفة - 1P', { on: this.tab === 'create' || (live && Net.role === 'host'), enabled: !live || Net.role === 'host' });
+    dBtn(this.R.tj, 'دخول غرفة - 2P', { alt: true, on: this.tab === 'join' || (live && Net.role === 'guest'), enabled: !live || Net.role === 'guest' });
+    const cx = c.x + c.w / 2, B = { color: NETC.brown, shadow: false };
+    if (live) {
+      ltxt('تم الاتصال بالشريك ✓', cx, 86, { ...B, size: 15, bold: true, align: 'center', color: '#3f6b2a' });
+      ltxt(Net.role === 'host' ? 'إنت 1P (الهوست)  ·  الشريك 2P' : 'إنت 2P  ·  الشريك 1P (الهوست)', cx, 108, { ...B, size: 10, align: 'center' });
+      ltxt(`كود الغرفة ${Net.code}`, cx, 124, { ...B, size: 8, align: 'center', color: NETC.olive });
+      const pm = Net.partnerMic; ltxt(`الشريك: ${pm ? '🎙️ مايك مفتوح' : '🔇 مكتوم'}`, cx, 140, { ...B, size: 9, align: 'center', color: pm ? '#2f7a3c' : NETC.olive });
+      if (Net.host) dBtn(this.R.start, 'ابدأ المهمة ▶', { size: 11 }); else ltxt('بانتظار الهوست يبدأ المهمة…', cx, 164, { ...B, size: 10, align: 'center', color: NETC.terra, bold: true });
+    } else if (this.tab === 'create') {
+      ltxt('كود الغرفة  ROOM CODE', cx, 84, { ...B, size: 8, align: 'center', color: NETC.olive });
+      ltxt(Net.code || 'ARKA-····', cx, 96, { ...B, size: 26, bold: true, align: 'center' });
+      const st = Net.status, msg = st === 'connecting' ? 'بيتواصل مع السيرفر…' : st === 'waiting' ? 'بانتظار الشريك يدخل…' : st === 'error' ? Net.err : '';
+      ltxt(msg + (st === 'waiting' ? '.'.repeat(1 + Math.floor(this.t * 2) % 3) : ''), cx, 130, { ...B, size: 9, align: 'center', bold: true, color: st === 'error' ? '#b02a1c' : NETC.terra });
+      if (Net.code) ltxt(Net.link(), cx, 148, { ...B, size: 7, align: 'center', color: NETC.olive, maxW: 340 });
+      dBtn(this.R.copy, this.copied > 0 ? 'تم النسخ ✓' : 'نسخ رابط الدعوة', { enabled: !!Net.code, alt: this.copied > 0 });
+    } else if (this.tab === 'join') {
+      ltxt('اكتب كود الغرفة  ROOM CODE', cx, 84, { ...B, size: 8, align: 'center', color: NETC.olive });
+      R(ctx, cx - 100, 94, 200, 28, NETC.brown); R(ctx, cx - 99, 95, 198, 26, '#fffaf0');
+      ltxt('ARKA-' + this.digits + (Math.floor(this.t * 2) % 2 && this.digits.length < 4 ? '|' : ''), cx, 98, { ...B, size: 20, bold: true, align: 'center' });
+      for (let i = 0; i < 11; i++) dBtn(this.key(i), i === 10 ? '⌫' : String((i + 1) % 10), { alt: true, size: 10 });
+      const st = Net.status;
+      dBtn(this.R.go, st === 'connecting' ? 'بيتصل…' : 'دخول ▶', { enabled: this.digits.length === 4 && st !== 'connecting', size: 10 });
+      const msg = st === 'error' || Net.err ? Net.err : st === 'connecting' ? 'بيدور على الغرفة…' : 'أو افتح رابط الدعوة اللي الهوست بعتهولك';
+      ltxt(msg, cx, 186, { ...B, size: 8, align: 'center', color: st === 'error' || Net.err ? '#b02a1c' : NETC.olive });
+    } else {
+      ltxt('اللعب الأونلاين بين اتنين — واحد يعمل غرفة والتاني يدخل بالكود', cx, 96, { ...B, size: 9, align: 'center' });
+      ltxt('Host = 1P يشغّل اللعبة · Guest = 2P بيلعب من كمبيوتره', cx, 114, { ...B, size: 8, align: 'center', color: NETC.olive });
+      ltxt('🎙️ شات صوتي مباشر داخل اللعبة (اختياري)', cx, 134, { ...B, size: 9, align: 'center', color: NETC.terra, bold: true });
+      ltxt('اختار من فوق ▲', cx, 170, { ...B, size: 10, align: 'center', bold: true });
+    }
+    // mic toggle + glow
+    const m = this.R.mic, me = Net.mic.on && Net.mic.lvl > 0.12, pt = Net.live && Net.speaking(Net.mySlot() === 1 ? 2 : 1);
+    if (me || pt) { ctx.globalAlpha = 0.35 + 0.4 * Math.max(Net.mic.lvl, Net.rem.lvl); R(ctx, m.x - 3, m.y - 3, m.w + 6, m.h + 6, NETC.green); ctx.globalAlpha = 1; }
+    dBtn(m, Net.mic.pending ? '… بيطلب المايك' : Net.mic.on ? '🎙️ مايك مفتوح' : '🔇 كتم', { alt: !Net.mic.on, on: Net.mic.on });
+    ltxt(Net.mic.on ? (me ? 'بتتكلم…' : 'جاهز') : '', m.x + m.w + 8, m.y + 5, { ...B, size: 8, color: '#2f7a3c', bold: true });
+    if (pt) ltxt('الشريك بيتكلم…', c.x + c.w - 14, m.y + 5, { ...B, size: 8, align: 'right', color: '#2f7a3c', bold: true });
+  },
+};
+window.addEventListener('keydown', e => {
+  if (!Lobby.open || Lobby.tab !== 'join' || Net.live) return;
+  if (/^[0-9]$/.test(e.key)) { Lobby.digits = (Lobby.digits + e.key).slice(0, 4); e.preventDefault(); }
+});
+window.addEventListener('paste', e => {
+  if (!Lobby.open || Lobby.tab !== 'join' || Net.live) return;
+  const t = (e.clipboardData && e.clipboardData.getData('text')) || '', d = (t.match(/ARKA-(\d{4})/i) || t.match(/(\d{4})/) || [])[1]; if (d) Lobby.digits = d;
+});
+function drawFullButton() {
+  if (!FS_OK) return;
+  const b = BTN.full, hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2, c = '#ffe680';
+  disc(ctx, b.x, b.y, b.r, hover ? 'rgba(90,60,20,0.95)' : 'rgba(15,12,10,0.8)'); ctx.strokeStyle = '#ffd24d'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { R(ctx, b.x + sx * 4 - (sx > 0 ? 2 : 0), b.y + sy * 4 - (sy > 0 ? 0 : 0), 3, 1, c); R(ctx, b.x + sx * 4 - (sx > 0 ? 0 : 0), b.y + sy * 4 - (sy > 0 ? 2 : 0), 1, 3, c); }
+}
+function drawMicButton() {
+  if (!Net.live) return;
+  const b = BTN.mic, M = Net.mic, me = M.on && M.lvl > 0.12, pt = Net.speaking(Net.mySlot() === 1 ? 2 : 1);
+  const hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2;
+  if (me) for (let i = 3; i >= 1; i--) { ctx.globalAlpha = 0.16 + 0.3 * M.lvl; disc(ctx, b.x, b.y, b.r + i * 2, NETC.green); } ctx.globalAlpha = 1;
+  disc(ctx, b.x, b.y, b.r, hover ? 'rgba(90,60,20,0.95)' : 'rgba(15,12,10,0.8)');
+  ctx.strokeStyle = !M.on ? '#ff6650' : me ? NETC.green : '#ffd24d'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
+  const c = M.on ? '#ffe680' : '#bfbfbf';
+  R(ctx, b.x - 2, b.y - 6, 4, 7, c); R(ctx, b.x - 3, b.y - 5, 6, 5, c); R(ctx, b.x - 4, b.y - 2, 1, 3, c); R(ctx, b.x + 3, b.y - 2, 1, 3, c); R(ctx, b.x - 3, b.y + 1, 6, 1, c); R(ctx, b.x - 1, b.y + 2, 2, 3, c); R(ctx, b.x - 3, b.y + 5, 6, 1, c);
+  if (!M.on) { ctx.strokeStyle = '#ff6650'; ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + 6); ctx.lineTo(b.x + 6, b.y - 6); ctx.stroke(); }
+  if (Net.partnerMic) disc(ctx, b.x + 7, b.y - 7, 3, pt ? NETC.green : NETC.olive);
+}
+
+
+// ---------------------------------------------------------------- preloader (progress bar, then TAP/PRESS TO START)
+SCENES.PRELOAD = {
+  enter() { this.t = 0; this.shown = 0; this.ready = false; this.fail = 0; },
+  stats() { const L = PRE.list, tot = L.length || 1, done = L.filter(i => i.pre || i.complete).length; return { tot, done, fail: L.filter(i => (i.pre || i.complete) && i.naturalWidth === 0 && !i.fb && !i.opt).length }; },
+  update(dt) {
+    this.t += dt; const st = this.stats(); this.fail = st.fail;
+    this.shown += (st.done / st.tot - this.shown) * Math.min(1, dt * 7);
+    if (!this.ready && ((st.done >= st.tot && this.shown > 0.985 && this.t > 0.5) || this.t > 15)) { this.ready = true; this.shown = 1; }
+    if (this.ready && (mouse.click || Object.keys(pressed).length)) {
+      mouse.click = false; Snd.init(); Voice.preload(); Snd.ok();
+      if (touchMode && FS_OK) toggleFullscreen();
+      setScene('TITLE');
+      try { const q = new URLSearchParams(location.search).get('room'); if (q) Lobby.joinFromUrl(q); } catch (_) { }
+    }
+  },
+  draw() {
+    R(ctx, 0, 0, W, H, '#1a120d');
+    for (let y = 0; y < H; y += 4) R(ctx, 0, y, W, 1, 'rgba(255,255,255,0.025)');
+    R(ctx, 8, 8, W - 16, H - 16, '#5C4033'); R(ctx, 10, 10, W - 20, H - 20, '#1a120d');
+    ctx.strokeStyle = '#6B705C'; ctx.setLineDash([3, 3]); ctx.strokeRect(14.5, 14.5, W - 29, H - 29); ctx.setLineDash([]);
+    txt('عركة', W / 2, 72, { size: 34, align: 'center', bold: true, color: '#C46B43' });
+    txt('A R K A', W / 2, 114, { size: 14, align: 'center', bold: true, color: '#F4EFE6' });
+    const x = 90, y = 158, w = 300, h = 14, p = clamp(this.shown, 0, 1);
+    R(ctx, x - 2, y - 2, w + 4, h + 4, '#5C4033'); R(ctx, x, y, w, h, '#0e0a07');
+    R(ctx, x + 1, y + 1, Math.max(0, Math.floor((w - 2) * p)), h - 2, '#C46B43'); R(ctx, x + 1, y + 1, Math.max(0, Math.floor((w - 2) * p)), 3, 'rgba(255,255,255,0.25)');
+    for (let i = 1; i < 20; i++) R(ctx, x + i * (w / 20), y + 1, 1, h - 2, 'rgba(14,10,7,0.55)');
+    const st = this.stats();
+    txt(this.ready ? (Math.floor(this.t * 2) % 2 ? (touchMode ? 'المس الشاشة للبدء ▶' : 'اضغط أي زرار للبدء ▶') : ' ') : `جاري التحميل…  ${Math.round(p * 100)}%  (${Math.min(st.done, st.tot)}/${st.tot})`, W / 2, 186, { size: 10, align: 'center', bold: true, color: this.ready ? '#F4EFE6' : '#bfa680' });
+    if (this.fail) txt(`تعذر تحميل ${this.fail} ملف — هيتم استخدام الرسم الإجرائي`, W / 2, 206, { size: 8, align: 'center', color: '#d98a6a' });
+    txt('YOUSRY STUDIO', W / 2, 242, { size: 8, align: 'center', color: '#6B705C' });
+  },
+};
+
 const Pause = {
   open() { paused = true; uiReset(); this.btns = true;
     uiAdd({ x: 180, y: 110, w: 120, h: 18, label: 'RESUME  كمّل', action: () => this.close() });
@@ -3790,7 +4306,7 @@ function drawMusicButton() {
   if (!Music.on) { ctx.strokeStyle = '#ff6650'; ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + 6); ctx.lineTo(b.x + 6, b.y - 6); ctx.stroke(); }
 }
 function drawMuteButton() {
-  drawMusicButton();
+  drawMusicButton(); drawMicButton(); drawFullButton();
   const b = BTN.mute, hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2;
   disc(ctx, b.x, b.y, b.r, hover ? 'rgba(90,60,20,0.95)' : 'rgba(15,12,10,0.8)');
   ctx.strokeStyle = Snd.muted ? '#ff6650' : '#ffd24d'; ctx.lineWidth = 1;
@@ -3829,7 +4345,8 @@ function postFX() {
 
 // ---------------------------------------------------------------- main loop
 buildSprites();
-setScene('TITLE');
+setScene('PRELOAD');
+try { Net.lib(() => { }); } catch (_) { }
 let last = performance.now();
 function frame(now) {
   let rdt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -3837,13 +4354,15 @@ function frame(now) {
   menuInput.cool = Math.max(0, (menuInput.cool || 0) - rdt);
   if (pressed.KeyM) Snd.toggleMute();
   if (pressed.KeyB) Music.toggle();
+  if (pressed.KeyF) toggleFullscreen();
   if (scene) Music.setMode(paused ? 'pause' : sceneName === 'S11' ? (scene.bossStarted && scene.boss.alive ? 'boss' : 'stage') : sceneName === 'S16' ? (scene.bossStarted && scene.boss && scene.boss.alive ? 'boss' : 'chase') : (sceneName === 'RESULT' || sceneName === 'MISSION_COMPLETE' || sceneName === 'CREDITS') ? 'result' : 'menu');
   if (pressed.KeyP && !(scene && scene.gameplay)) ps1On = !ps1On;
   if (fadeTo) { fade += rdt * 5; if (fade >= 1) { setScene(fadeTo); fadeTo = null; fade = 1; } }
   else if (fade > 0) fade = Math.max(0, fade - rdt * 5);
   if (!fadeTo && scene) {
-    if (scene.gameplay) {
-      if ((pressed.Escape || pressed.KeyP || vpad.pause || padJust(0, 9)) && !overlayActive() && !scene.finished) { if (paused) Pause.close(); else Pause.open(); }
+    if (scene.gameplay && Net.guest) Net.tickGuest(scene, rdt);
+    else if (scene.gameplay) {
+      if (!Net.live && (pressed.Escape || pressed.KeyP || vpad.pause || padJust(0, 9)) && !overlayActive() && !scene.finished) { if (paused) Pause.close(); else Pause.open(); }
       if (paused) uiUpdate();
       else if (scene.cameo) {
         if (pressed.Digit9 && !scene.cameo.used) cameoTrigger(scene, true);
@@ -3854,15 +4373,17 @@ function frame(now) {
         if (pressed.Digit9 && !scene.wali.used) triggerWali(scene);
         scene.update(rdt * timeScale);
       }
+      if (Net.host) Net.tickHost(scene, rdt);
     } else scene.update(rdt);
   }
+  Net.tickMic(rdt); if (pressed.KeyV && Net.live && !Lobby.open) Net.micToggle();
   Banner.update(rdt); MBanner.update(rdt);
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none';
   if (scene) scene.draw();
   Banner.draw(); MBanner.draw();
   if (paused) Pause.draw();
   if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(fade, 0, 1)})`; ctx.fillRect(0, 0, W, H); }
-  drawMuteButton();
+  drawMuteButton(); Net.overlay();
   if (touchMode && innerHeight > innerWidth) { R(ctx, 0, 0, W, H, 'rgba(0,0,0,0.75)'); txt('↻  لف الموبايل بالعرض', W / 2, 120, { size: 16, align: 'center', bold: true }); }
   postFX();
   for (const k in pressed) delete pressed[k];
@@ -3872,7 +4393,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.HS = { Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
+window.HS = { Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
 })();
 </script>
 </body>
