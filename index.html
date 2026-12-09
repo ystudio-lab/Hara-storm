@@ -167,6 +167,7 @@ const Snd = {
   blip() { this.tone(880, 0.05, 'square', 0.06); },
   ok() { if (!this.ready()) return; const t = this.ac.currentTime; this.osc('square', 660, t, 0.07, 0.07); this.osc('square', 990, t + 0.06, 0.1, 0.07); },
   ability() { this.tone(440, 0.15, 'triangle', 0.08, 440); },
+  shockwave() { if (!this.ready()) return; const t = this.ac.currentTime; this.osc('sine', 150, t, 0.9, 0.35, { to: 28 }); this.osc('sawtooth', 80, t, 0.7, 0.16, { to: 30 }); this.osc('square', 880, t + 0.02, 0.12, 0.08, { to: 220 }); this.osc('triangle', 392, t + 0.55, 0.18, 0.08); this.osc('triangle', 523, t + 0.7, 0.18, 0.08); this.osc('triangle', 784, t + 0.85, 0.4, 0.09); },
   fanfare() { if (!this.ready()) return; const t = this.ac.currentTime; [[523, 0, .12], [659, .12, .12], [784, .24, .12], [1047, .36, .22], [784, .6, .1], [1047, .7, .45]].forEach(([f, d, l]) => { this.osc('square', f, t + d, l, 0.07); this.osc('triangle', f / 2, t + d, l, 0.08); }); },
   honk() { if (this.ready() && this.gate('honk', 400)) { const t = this.ac.currentTime; this.osc('sawtooth', 392, t, 0.3, 0.08); this.osc('sawtooth', 330, t, 0.3, 0.08); this.osc('sawtooth', 392, t + 0.35, 0.2, 0.07); } },
   wali() { if (!this.ready()) return; const t = this.ac.currentTime; [523, 659, 784, 1046].forEach((f, i) => { this.osc('triangle', f, t + i * 0.11, 0.25, 0.12); this.osc('square', f / 2, t + i * 0.11, 0.18, 0.04); }); },
@@ -269,7 +270,7 @@ const keys = {}, pressed = {};
 const mouse = { x: 240, y: 135, down: false, rdown: false, click: false, rclick: false, moved: false };
 let touchMode = false;
 const touches = new Map();
-const vpad = { sx: 0, sy: 0, active: false, id: null, ox: 0, oy: 0, fire: false, skill: false, swap: false, pause: false, laneUp: false, laneDown: false, laneArmed: true };
+const vpad = { sx: 0, sy: 0, active: false, id: null, ox: 0, oy: 0, fire: false, skill: false, swap: false, pause: false, cameo: false, laneUp: false, laneDown: false, laneArmed: true };
 const PREVENT = ['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote'];
 addEventListener('keydown', e => {
   if (PREVENT.includes(e.code)) e.preventDefault();
@@ -282,7 +283,7 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 
 function toGame(cx, cy) { const r = cv.getBoundingClientRect(); return [(cx - r.left) / r.width * W, (cy - r.top) / r.height * H]; }
 const BTN = {
-  mute: { r: 9, x: 464, get y() { return scene && scene.gameplay ? 38 : (sceneName === 'RESULT' || sceneName === 'MISSION_COMPLETE') ? 62 : 14; } }, fire: { x: 438, y: 222, r: 24 }, skill: { x: 390, y: 244, r: 15 }, swap: { x: 396, y: 196, r: 13 }, pause: { x: 464, y: 14, r: 10 } };
+  mute: { r: 9, x: 464, get y() { return scene && scene.gameplay ? 38 : (sceneName === 'RESULT' || sceneName === 'MISSION_COMPLETE') ? 62 : 14; } }, fire: { x: 438, y: 222, r: 24 }, skill: { x: 390, y: 244, r: 15 }, swap: { x: 396, y: 196, r: 13 }, pause: { x: 464, y: 14, r: 10 }, cameo: { x: 346, y: 240, r: 13 } };
 function inBtn(b, x, y) { return dist(x, y, b.x, b.y) <= b.r + 4; }
 cv.addEventListener('pointerdown', e => {
   Snd.init(); Voice.preload(); cv.focus();
@@ -294,6 +295,7 @@ cv.addEventListener('pointerdown', e => {
     else if (scene && scene.gameplay && !paused && !overlayActive()) {
       if (inBtn(BTN.pause, x, y)) { t.role = 'pause'; vpad.pause = true; }
       else if (inBtn(BTN.fire, x, y)) { t.role = 'fire'; }
+      else if (scene.cameo && inBtn(BTN.cameo, x, y)) { t.role = 'cameo'; vpad.cameo = true; }
       else if (inBtn(BTN.skill, x, y)) { t.role = 'skill'; vpad.skill = true; }
       else if (inBtn(BTN.swap, x, y)) { t.role = 'swap'; vpad.swap = true; }
       else if (x < 240 && !vpad.active) { t.role = 'stick'; vpad.active = true; vpad.id = e.pointerId; vpad.ox = x; vpad.oy = y; vpad.sx = 0; vpad.sy = 0; vpad.laneArmed = true; }
@@ -383,12 +385,12 @@ const REGIONS = [
   { id: 'nubian', ar: 'النوبة', en: 'NUBIA', col: '#bf9933', mods: { cd: 0.82, power: 1.15, dmg: 0.95 } },
 ];
 const STAGES = [
-  { id: '1-1', ar: 'مدخل الحارة', en: 'ALLEY ENTRANCE', boss: 'المارشال برعي', pos: [96, 182], play: 'S11', par: 180 },
-  { id: '1-2', ar: 'سوق الجمعة', en: 'FRIDAY MARKET', boss: 'المعلّم سِلك', pos: [158, 150] },
-  { id: '1-3', ar: 'سطوح السيدة', en: 'SAYEDA ROOFTOPS', boss: 'الحاج زعتر', pos: [226, 122] },
-  { id: '1-4', ar: 'ورشة السبتية', en: 'SABTEYA WORKSHOP', boss: 'أم ترتر', pos: [290, 150] },
-  { id: '1-5', ar: 'موقف الميكروباص', en: 'MICROBUS STATION', boss: 'كابتن كاوتش', pos: [348, 112] },
-  { id: '1-6', ar: 'مطاردة الدائري', en: 'RING ROAD CHASE', boss: 'كالوشة', pos: [404, 80], play: 'S16', par: 150 },
+  { id: '1-1', ar: 'مدخل الحارة', en: 'ALLEY ENTRANCE', boss: 'المارشال برعي', pos: [80, 206], play: 'S11', par: 180 },
+  { id: '1-2', ar: 'سوق الجمعة', en: 'FRIDAY MARKET', boss: 'المعلّم سِلك', pos: [147, 160] },
+  { id: '1-3', ar: 'سطوح السيدة', en: 'SAYEDA ROOFTOPS', boss: 'الحاج زعتر', pos: [210, 158] },
+  { id: '1-4', ar: 'ورشة السبتية', en: 'SABTEYA WORKSHOP', boss: 'أم ترتر', pos: [263, 109] },
+  { id: '1-5', ar: 'موقف الميكروباص', en: 'MICROBUS STATION', boss: 'كابتن كاوتش', pos: [327, 124] },
+  { id: '1-6', ar: 'مطاردة الدائري', en: 'RING ROAD CHASE', boss: 'كالوشة', pos: [374, 84], play: 'S16', par: 150 },
 ];
 const stageById = id => STAGES.find(s => s.id === id);
 function nextPlayable(id) { const i = STAGES.findIndex(s => s.id === id); for (let j = i + 1; j < STAGES.length; j++) if (STAGES[j].play) return STAGES[j]; return null; }
@@ -1218,6 +1220,95 @@ function updateSquad(sc, dt) {
   }
 }
 
+// ---------------------------------------------------------------- "يا وليّ النِعَم!" Sheikh cameo (side-scroll stage): charge -> cut-in -> screen clear
+const CAMEO_TIME = 1.8, CAMEO_COL = '#C46B43', CAMEO_OLIVE = '#6B705C';
+const cameoImg = optImg('sheikh_cameo.png');
+function makeCameo() { return { charge: 0, used: false, active: false, t: 0, auto: false }; }
+function cameoAdd(sc, n) { const c = sc.cameo; if (c && !c.used && !c.active) c.charge = Math.min(100, c.charge + n); }
+function cameoTrigger(sc, auto) {
+  const c = sc.cameo; if (!c || c.used || c.active || sc.finished) return false;
+  if (!auto && c.charge < 100) { Snd.hit(); return false; }
+  c.used = true; c.active = true; c.t = 0; c.auto = !!auto; c.charge = 100; Game.waliUsed = true;
+  Snd.shockwave(); Voice.play('wali'); return true;
+}
+function cameoOnScreen(sc) { return sc.enemies.filter(e => e.alive && e.x > sc.cam - 20 && e.x < sc.cam + W + 20); }
+function cameoTick(sc, rdt) {
+  const c = sc.cameo;
+  if (c.active) { c.t += rdt; if (c.t >= CAMEO_TIME) { c.active = false; cameoImpact(sc); } return; }
+  if (c.used || sc.finished) return;
+  if (pressed.KeyC || vpad.cameo) cameoTrigger(sc, false);
+  const hs = sc.heroes.filter(h => h.alive); if (!hs.length) return;
+  const ratio = hs.reduce((a, h) => a + h.hp, 0) / sc.heroes.reduce((a, h) => a + h.maxHp, 0);
+  if (ratio <= 0.25 && cameoOnScreen(sc).length >= 3) cameoTrigger(sc, true);          // clutch rescue
+}
+function cameoImpact(sc) {
+  const dir = sc.hero.x;
+  for (const e of cameoOnScreen(sc)) {
+    if (e.boss) continue;
+    e.takeDamage(9999, 0, e.x, e.y); sc.onKill(e, sc.hero); sc.score += 400;             // +500 total with onKill's 100
+    e.vy = -330; e.vx = (e.x < dir ? -1 : 1) * 250; e.kx = 0; e.spin = (e.x < dir ? -1 : 1);
+    FX.text(e.x, e.y - 44, '+500', '#ffd24d'); FX.boom(e.x, e.y - 12, 14);
+  }
+  sc.bullets = sc.bullets.filter(b => b.team === 0); sc.enemyLobs = []; sc.markers = sc.markers.filter(m => m.team === 0 || m.d);
+  const B = sc.boss;
+  if (B && sc.bossStarted && B.alive) { B.takeDamage(B.max * 0.25, 0, B.x, B.y); B.stunFor(3, true); FX.text(B.x, B.y - 80, '-25%', '#ff8059'); }
+  for (const h of sc.heroes) if (h.alive) { h.heal(h.maxHp * 0.35); FX.ring(h.x, h.y - 14, 36, '#80ff80', 0.5); FX.text(h.x, h.y - 52, '+35% HP', '#80ff80'); }
+  sc.shake = 12; Snd.boom(); Banner.set('يا وليّ النِعَم!', 1.2);
+}
+function coverCanvas(im, w, h) {
+  if (!im.ok) return null; if (im.cache2) return im.cache2;
+  let src = im, sw = im.naturalWidth, sh = im.naturalHeight;
+  while (sw / 2 >= w) { const [c, g] = mk(Math.round(sw / 2), Math.round(sh / 2)); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height); src = c; sw = c.width; sh = c.height; }
+  const [c, g] = mk(w, h); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  const k = Math.max(w / sw, h / sh); g.drawImage(src, (w - sw * k) / 2, (h - sh * k) / 2, sw * k, sh * k);
+  return im.cache2 = c;
+}
+function drawCameoHUD(sc) {
+  const c = sc.cameo; if (!c) return;
+  const x = 206, y = 3, w = 112, h = 15, ready = c.charge >= 100 && !c.used, pulse = ready ? 0.5 + 0.5 * Math.sin(performance.now() / 120) : 0;
+  R(ctx, x - 1, y - 1, w + 2, h + 2, ready ? '#ffd24d' : '#14100c'); R(ctx, x, y, w, h, '#2a2218');
+  R(ctx, x + 1, y + 10, w - 2, 4, '#0c0a08'); R(ctx, x + 1, y + 10, Math.round((w - 2) * c.charge / 100), 4, c.used ? '#555' : ready ? '#ffd24d' : CAMEO_COL);
+  txt('يا وليّ النِعَم!', x + 4, y + 0, { size: 8, bold: true, color: c.used ? '#8a8070' : ready ? '#ffe680' : '#f2e6c8', maxW: 72 });
+  if (ready && pulse > 0.5 || !ready) { R(ctx, x + w - 18, y + 2, 14, 8, c.used ? '#444' : ready ? '#c98a14' : CAMEO_OLIVE); txt(c.used ? '✓' : 'C', x + w - 11, y + 2, { size: 7, bold: true, align: 'center', color: '#fff6dc', shadow: false }); }
+}
+function drawCameo(sc) {
+  const c = sc.cameo; if (!c || !c.active) return;
+  const t = c.t, k = t / CAMEO_TIME, cx = W / 2, cy = H / 2 - 4, fadeOut = t > CAMEO_TIME - 0.2 ? (CAMEO_TIME - t) / 0.2 : 1;
+  ctx.save(); ctx.globalAlpha = 0.55 * fadeOut; R(ctx, 0, 0, W, H, '#2a1208'); ctx.restore();
+  // radial speed-lines (terracotta + gold)
+  ctx.save(); ctx.globalAlpha = 0.85 * fadeOut; const n = 40, rot = t * 0.5;
+  for (let i = 0; i < n; i++) {
+    const a = rot + i / n * Math.PI * 2, w2 = 0.045 + (i % 3) * 0.02, r0 = 60 + ((i * 37) % 40), r1 = 420;
+    ctx.fillStyle = i % 2 ? '#ffd24d' : CAMEO_COL; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a - w2) * r1, cy + Math.sin(a - w2) * r1); ctx.lineTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); ctx.lineTo(cx + Math.cos(a + w2) * r1, cy + Math.sin(a + w2) * r1); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  ctx.save(); ctx.globalAlpha = fadeOut; ctx.lineWidth = 2;
+  for (let r = 0; r < 3; r++) { const rr = ((t * 260 + r * 90) % 300) + 20; ctx.strokeStyle = r % 2 ? '#ffd24d' : CAMEO_COL; ctx.globalAlpha = fadeOut * (1 - rr / 330); ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.restore(); ctx.lineWidth = 1;
+  // flash
+  if (t < 0.3) { ctx.globalAlpha = 0.85 * (1 - t / 0.3); R(ctx, 0, 0, W, H, CAMEO_COL); ctx.globalAlpha = 1; }
+  // cut-in box (riveted olive frame)
+  const ease = t < 0.28 ? 1 + 2.7 * Math.pow(t / 0.28 - 1, 3) + 1.7 * Math.pow(t / 0.28 - 1, 2) : 1, sc2 = 0.35 + 0.65 * clamp(ease, 0, 1.12);
+  const BW = 300, BH = 168, IW = 280, IH = 148;
+  ctx.save(); ctx.globalAlpha = fadeOut; ctx.translate(cx, cy); ctx.rotate(-0.035); ctx.scale(sc2, sc2);
+  R(ctx, -BW / 2 - 3, -BH / 2 - 3, BW + 6, BH + 6, '#14160f'); R(ctx, -BW / 2, -BH / 2, BW, BH, CAMEO_OLIVE); R(ctx, -BW / 2 + 2, -BH / 2 + 2, BW - 4, 2, '#9aa086'); R(ctx, -BW / 2 + 2, BH / 2 - 4, BW - 4, 2, '#454a3b');
+  for (const [bx, by] of [[-BW / 2 + 3, -BH / 2 + 3], [BW / 2 - 8, -BH / 2 + 3], [-BW / 2 + 3, BH / 2 - 8], [BW / 2 - 8, BH / 2 - 8]]) { R(ctx, bx, by, 5, 5, '#2d3026'); R(ctx, bx + 1, by + 1, 3, 3, '#c3c8b3'); }
+  R(ctx, -IW / 2 - 2, -IH / 2 - 2, IW + 4, IH + 4, '#14160f');
+  ctx.save(); ctx.beginPath(); ctx.rect(-IW / 2, -IH / 2, IW, IH); ctx.clip();
+  const art = coverCanvas(cameoImg, IW, IH);
+  if (art) { const z = 1 + k * 0.05; ctx.scale(z, z); ctx.drawImage(art, -IW / 2, -IH / 2); }
+  else {   // procedural dossier fallback
+    const g = ctx.createLinearGradient(0, -IH / 2, 0, IH / 2); g.addColorStop(0, '#e9b36b'); g.addColorStop(1, '#8a5a38'); ctx.fillStyle = g; ctx.fillRect(-IW / 2, -IH / 2, IW, IH);
+    ctx.globalAlpha = fadeOut * 0.5; ctx.strokeStyle = '#fff2b3'; ctx.lineWidth = 3; for (let r = 0; r < 3; r++) { ctx.beginPath(); ctx.arc(0, 18, 36 + r * 28 + (t * 60) % 28, 0, Math.PI * 2); ctx.stroke(); } ctx.globalAlpha = fadeOut; ctx.lineWidth = 1;
+    const wi = SPR.sheet && SPR.sheet.wali, jump = Math.abs(Math.sin(t * 9)) * 10;
+    if (wi) ctx.drawImage(wi, -wi.width, 62 - wi.height * 2 - jump, wi.width * 2, wi.height * 2); else drawFrames(SPR.wali, 'idle', t, 0, 62 - jump, 1, 3.5);
+    R(ctx, -92, -IH / 2 + 10, 184, 34, '#f4ecd8'); R(ctx, -90, -IH / 2 + 12, 180, 30, '#fbf6e8'); ctx.strokeStyle = CAMEO_COL; ctx.lineWidth = 2; ctx.strokeRect(-92, -IH / 2 + 10, 184, 34); ctx.lineWidth = 1;
+    txt('يا وليّ النِعَم!', 0, -IH / 2 + 14, { size: 22, bold: true, align: 'center', color: '#3a1d0e', shadow: false });
+  }
+  ctx.restore(); ctx.restore();
+  if (t > 0.5) { ctx.globalAlpha = fadeOut; txt('سيبوهم عليّا يا رجالة!', cx, cy + BH / 2 + 8, { size: 11, bold: true, align: 'center', color: '#fff0c8' }); ctx.globalAlpha = 1; }
+}
+
 // ---------------------------------------------------------------- Wali Al-Neam cameo
 function makeWali() { return { armed: true, used: false, active: false, t: 0, check: 0 }; }
 function updateWali(sc, rdt) {
@@ -1292,7 +1383,7 @@ function drawTouchControls(sc) {
   if (vpad.active) { ringPath(vpad.ox, vpad.oy, 28, '#fff', 1); disc(ctx, vpad.ox + vpad.sx * 28, vpad.oy + vpad.sy * 28, 9, '#ffffff'); }
   else { ringPath(70, 200, 28, '#fff'); txt(sc.chase ? 'حارة ↑↓' : 'حرّك/صوّب', 70, 194, { size: 8, align: 'center' }); }
   const b = (k, label, col) => { const o = BTN[k]; disc(ctx, o.x, o.y, o.r, col); txt(label, o.x, o.y - 5, { size: 8, align: 'center', color: '#fff' }); };
-  b('fire', 'FIRE', touchFireHeld() ? '#ff6633' : '#b33a1a'); b('skill', 'SKILL', '#2a66b3'); if (sc.side) b('swap', 'JUMP', '#3a8c3a'); b('pause', 'II', '#555');
+  b('fire', 'FIRE', touchFireHeld() ? '#ff6633' : '#b33a1a'); b('skill', 'SKILL', '#2a66b3'); if (sc.side) b('swap', 'JUMP', '#3a8c3a'); if (sc.cameo) b('cameo', 'ولي', sc.cameo.used ? '#555' : sc.cameo.charge >= 100 ? '#c98a14' : '#6b705c'); b('pause', 'II', '#555');
   ctx.globalAlpha = 1;
 }
 
@@ -1301,11 +1392,11 @@ let scene = null, sceneName = '', paused = false, timeScale = 1, fade = 0, fadeT
 const SCENES = {};
 function go(name, delayFade = true) { if (delayFade) { fadeTo = name; fade = 0.001; } else { setScene(name); } }
 function setScene(name) { sceneName = name; scene = SCENES[name]; paused = false; timeScale = 1; uiReset(); Banner.s = ''; scene.enter(); }
-function overlayActive() { return scene && scene.wali && scene.wali.active; }
+function overlayActive() { return scene && ((scene.wali && scene.wali.active) || (scene.cameo && scene.cameo.active)); }
 
 // ---------------------------------------------------------------- Scene 1 art: title_screen.png / hero_select.png (optional, 1344x756)
 function optImg(src) { const im = new Image(); im.ok = false; im.onload = () => { im.ok = true; im.cache = null; }; im.onerror = () => { im.ok = false; }; im.src = src; return im; }
-const titleImg = optImg('title_screen.png');
+const titleImg = optImg('title_screen.png'), mapImg = optImg('map_screen.png');
 function fitImage(im) {
   // pre-scale once (progressive, high quality) to exactly 480x270, then blit crisp every frame
   if (!im.ok) return null;
@@ -1394,7 +1485,7 @@ SCENES.TITLE = {
         ['2P KEYBOARD', 'Arrows تحرك/تصويب · Num0 أو . نط · Num1 أو / ضرب · Num2 أو , قنبلة'],
         ['GAMEPAD', 'Stick تحرك/تصويب · A نط · X/RT ضرب · B مهارة (2P في وضع 2P)'],
         ['MOBILE', 'العصا للحركة والتصويب · FIRE · JUMP · SKILL'],
-        ['RESCUE', 'فك الرهائن ← H رشاش · S خرطوش · F لهب · شاي +50'],
+        ['RESCUE', 'فك الرهائن ← H رشاش · S خرطوش · F لهب · شاي +50 · C وليّ النعم'],
         ['CHASE 1-6', 'W/S أو ↑↓ تغيير الحارة · اضرب من صندوق البيك أب'],
         ['', 'M صوت · P فلتر PS1 · Esc وقفة'],
       ];
@@ -1608,7 +1699,7 @@ SCENES.MAP = {
       if (st.id === Game.stageId) UI.focus = UI.buttons.length - 1;
       b.unlocked = unlocked;
     });
-    this.deploy = uiAdd({ x: 334, y: 238, w: 136, h: 18, label: 'DEPLOY ▶', action: () => this.doDeploy() });
+    this.deploy = uiAdd({ x: 312, y: 241, w: 148, h: 17, label: 'DEPLOY ▶', action: () => this.doDeploy() });
     uiAdd({ x: 8, y: 246, w: 60, h: 16, label: '◀ BACK', action: () => go('TITLE') });
     this.sel = stageById(Game.stageId) || STAGES[0];
   },
@@ -1623,6 +1714,9 @@ SCENES.MAP = {
     uiUpdate();
   },
   draw() {
+    const art = fitImage(mapImg);
+    if (art) ctx.drawImage(art, 0, 0);
+    else {
     R(ctx, 0, 0, W, H, '#8c7347');
     ctx.fillStyle = '#7a6440'; ctx.beginPath(); [[60, 200], [130, 130], [210, 100], [300, 120], [380, 70], [440, 60], [450, 110], [360, 170], [260, 190], [150, 220]].forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.fill();
     ctx.strokeStyle = '#336f99'; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(20, 0); ctx.bezierCurveTo(44, 70, 18, 150, 40, 270); ctx.stroke();
@@ -1630,27 +1724,48 @@ SCENES.MAP = {
     for (let i = 0; i < 40; i++) { const x = (i * 97) % 470 + 60, y = (i * 53) % 200 + 40; R(ctx, x, y, 3, 3, '#6b5636'); }
     ctx.strokeStyle = '#33200d'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); STAGES.forEach((s, i) => i ? ctx.lineTo(s.pos[0], s.pos[1]) : ctx.moveTo(s.pos[0], s.pos[1])); ctx.stroke(); ctx.setLineDash([]);
     txt('CAIRO  —  القاهرة', 8, 6, { size: 14, color: '#ffe0a0', bold: true });
+    }
+    if (art) {   // live boss tag over the baked 1-1 callout (boss is المارشال برعي)
+      const b1 = STAGES[0]; R(ctx, 52, 148, 58, 26, '#2a1d14'); R(ctx, 53, 149, 56, 24, '#f4ecd8');
+      txt('BOSS:', 81, 150, { size: 6, bold: true, align: 'center', color: '#b5532f', shadow: false }); txt(b1.boss, 81, 159, { size: 8, bold: true, align: 'center', color: '#1f150c', shadow: false, maxW: 52 });
+    }
     UI.buttons.forEach((b, i) => {
       if (!b.st) return;
       const st = b.st, c = [st.pos[0], st.pos[1]], f = i === UI.focus;
       const unlocked = Game.unlocked.includes(st.id), done = Game.completed.includes(st.id);
-      if (f) disc(ctx, c[0], c[1], 9 + Math.sin(this.t * 8), '#fff');
-      disc(ctx, c[0], c[1], 7.5, '#120d08');
-      disc(ctx, c[0], c[1], 6.5, done ? '#59cc59' : unlocked ? '#d9a633' : '#59544d');
+      if (f) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(c[0], c[1], 11 + Math.sin(this.t * 8), 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1; }
+      if (art && st.id === '1-6') {   // keep the castle art; only repaint its padlock badge
+        const bx = 389, by = 94; disc(ctx, bx, by, 6, '#120d08'); disc(ctx, bx, by, 5, done ? '#59cc59' : unlocked ? '#d9a633' : '#59544d');
+        if (!unlocked) { R(ctx, bx - 2, by - 1, 4, 4, '#d9d9d9'); ctx.strokeStyle = '#d9d9d9'; ctx.beginPath(); ctx.arc(bx, by - 1, 1.6, Math.PI, Math.PI * 2); ctx.stroke(); }
+        return;
+      }
+      disc(ctx, c[0], c[1], 8, '#120d08');
+      disc(ctx, c[0], c[1], 7, done ? '#59cc59' : unlocked ? '#d9a633' : '#59544d');
       if (!unlocked || !st.play) {
         ctx.strokeStyle = '#d9d9d9'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(c[0], c[1] - 1.5, 2.2, Math.PI, Math.PI * 2); ctx.stroke();
         R(ctx, c[0] - 3, c[1] - 1, 6, 5, '#d9d9d9'); R(ctx, c[0], c[1] + 1, 1, 2, '#222');
       }
-      txt(st.id, c[0], c[1] - 20, { size: 8, align: 'center', color: '#fff2cc' });
+      if (!art) txt(st.id, c[0], c[1] - 20, { size: 8, align: 'center', color: '#fff2cc' });
     });
     const s = this.sel, unlocked = Game.unlocked.includes(s.id);
-    panel(324, 150, 152, 112);
-    txt(`STAGE ${s.id}`, 332, 155, { color: '#ffcc4d' });
-    txt(s.ar, 468, 168, { size: 14, align: 'right', bold: true });
-    txt(s.en, 332, 189, { size: 8, color: '#bfa680' });
-    txt(`BOSS: ${s.boss}`, 468, 201, { size: 10, align: 'right', color: '#ff7359' });
     const status = !s.play ? 'COMING SOON  قريباً' : Game.completed.includes(s.id) ? 'CLEARED ✓' : unlocked ? 'READY' : 'LOCKED';
-    txt(status, 332, 218, { size: 8, color: !s.play || !unlocked ? '#ff6659' : '#80ff80' });
+    if (art) {
+      const X = 303, Y = 182, PW = 168, PH = 80;
+      R(ctx, X - 1, Y - 1, PW + 2, PH + 2, '#3a2a1c'); R(ctx, X, Y, PW, PH, '#8a8f93'); R(ctx, X + 2, Y + 2, PW - 4, PH - 4, '#F4EFE6');
+      for (const [bx, by] of [[X + 1, Y + 1], [X + PW - 4, Y + 1], [X + 1, Y + PH - 4], [X + PW - 4, Y + PH - 4]]) R(ctx, bx, by, 3, 3, '#4a4f54');
+      txt('خريطة القاهرة', X + PW / 2, Y + 4, { size: 7, bold: true, align: 'center', color: '#6b5a44', shadow: false });
+      txt(`STAGE ${s.id}: ${s.ar}`, X + PW - 8, Y + 15, { size: 9, bold: true, align: 'right', color: '#1f150c', shadow: false, maxW: PW - 16 });
+      txt(`(${s.en})`, X + PW - 8, Y + 27, { size: 7, align: 'right', color: '#5c4a33', shadow: false, maxW: PW - 16 });
+      txt(`BOSS: ${s.boss}`, X + PW - 8, Y + 38, { size: 8, bold: true, align: 'right', color: '#b5532f', shadow: false, maxW: PW - 16 });
+      txt(status, X + 8, Y + 38, { size: 7, bold: true, color: !s.play || !unlocked ? '#b5332a' : '#2f7a2f', shadow: false });
+    } else {
+      panel(324, 150, 152, 112);
+      txt(`STAGE ${s.id}`, 332, 155, { color: '#ffcc4d' });
+      txt(s.ar, 468, 168, { size: 14, align: 'right', bold: true });
+      txt(s.en, 332, 189, { size: 8, color: '#bfa680' });
+      txt(`BOSS: ${s.boss}`, 468, 201, { size: 10, align: 'right', color: '#ff7359' });
+      txt(status, 332, 218, { size: 8, color: !s.play || !unlocked ? '#ff6659' : '#80ff80' });
+    }
     uiDraw();
   },
 };
@@ -1736,7 +1851,7 @@ function sideInput(pid = 1) {
   o.up = !!(keys.KeyW || (solo && keys.ArrowUp)); o.down = !!(keys.KeyS || (solo && keys.ArrowDown));
   o.jump = !!(pressed.Space || pressed.KeyL || pressed.KeyX);
   o.fire = !!(mouse.down || keys.KeyJ || keys.KeyZ);
-  o.ab = !!(mouse.rclick || pressed.KeyE || pressed.KeyK || pressed.KeyQ || pressed.KeyC);
+  o.ab = !!(mouse.rclick || pressed.KeyE || pressed.KeyK || pressed.KeyQ);
   if (!solo) return touchMode ? Object.assign(o, { mx: Math.abs(vpad.sx) > 0.3 ? Math.sign(vpad.sx) : 0, up: vpad.sy < -0.5, down: vpad.sy > 0.5, jump: vpad.swap, fire: touchFireHeld(), ab: vpad.skill }) : o;
   if (touchMode) {
     o.mx = Math.abs(vpad.sx) > 0.3 ? Math.sign(vpad.sx) : 0; o.up = vpad.sy < -0.5; o.down = vpad.sy > 0.5;
@@ -1949,7 +2064,9 @@ class SideEnemy {
     if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (this.state === 'windup') ctx.filter = 'brightness(1.5) sepia(0.8)'; else if (this.slowT > 0) ctx.filter = 'hue-rotate(60deg)';
     let anim = !this.alive ? 'dead' : this.state === 'windup' || this.state === 'recover' ? (this.kind === 'gunman' ? 'shoot' : 'attack') : this.moving ? 'run' : 'idle';
     if (S && S.crateH && this.alive && this.kind === 'gunman' && anim === 'idle') anim = 'cover';   // crouch behind sandbags while holding position
+    const spun = !this.alive && this.spin && !this.onGround; if (spun) { ctx.save(); ctx.translate(this.x, this.y - 14); ctx.rotate(this.deadT * 16 * this.spin); ctx.translate(-this.x, -(this.y - 14)); }
     drawFrames(set, anim, this.anim, this.x, this.y, this.facing, sc, a);
+    if (spun) ctx.restore();
     ctx.filter = 'none';
     if (!this.alive) return;
     if (this.kind === 'gunman' && !(SPR.sheet && SPR.sheet.crateH)) { R(ctx, this.x + this.facing * 6 - 3, this.y - 20, 8, 2, '#222'); }
@@ -2048,7 +2165,7 @@ SCENES.S11 = {
     this.boss = new SideBoss(2600);
     this.bossStarted = false;
     this.bossUI = { on: false, name: 'المارشال برعي', hp: 1, max: 1, phase: 1 };
-    this.wali = makeWali();
+    this.wali = makeWali(); this.cameo = makeCameo();
     const SS = SPR.sheet;
     const cw = SS ? SS.crate.width - 2 : 18, ch = SS ? SS.crate.height - 2 : 16;
     this.solids = [];
@@ -2114,7 +2231,7 @@ SCENES.S11 = {
     for (const hs of this.hostages) if (hs.state === 'tied' && Math.abs(hs.x - x) < r) this.free(hs);
     FX.boom(x, y + 6, r * 0.6); this.shake = Math.max(this.shake, 3);
   },
-  onKill(e, owner) { if (owner && owner.stats) owner.stats.kills++; this.score += e.boss ? 10000 : 100; },
+  onKill(e, owner) { if (owner && owner.stats) owner.stats.kills++; this.score += e.boss ? 10000 : 100; if (!e.boss) cameoAdd(this, 9); },
   hitProp(p, owner) {
     if (p.used) return;
     if (p.kind === 'laundry') {
@@ -2133,7 +2250,7 @@ SCENES.S11 = {
     hs.state = 'free'; hs.t = 0; this.rescued++; this.score += 1000;
     FX.text(hs.x, hs.y - 46, 'تسلم إيدك يا بطل!', '#80ff80'); Snd.ok();
     this.pickups.push({ x: hs.x, y: hs.y - 30, vy: -120, type: hs.drop, t: 0 });
-    if (this.rescued === 3 && !this.wali.used) { triggerWali(this); this.timers.push({ t: 0.35, fn: () => this.screenClear() }); }
+    cameoAdd(this, 20);
   },
   screenClear() {
     for (const e of this.enemies) if (e.alive && e.x > this.cam - 20 && e.x < this.cam + W + 20) { e.takeDamage(9999, 0, e.x, e.y); this.onKill(e, this.hero); FX.boom(e.x, e.y - 10, 14); }
@@ -2295,7 +2412,7 @@ SCENES.S11 = {
     for (const l of this.enemyLobs) { ctx.save(); ctx.translate(Math.round(l.x), Math.round(l.y)); ctx.rotate(l.t * 9); if (l.kind === 'crate') { if (SS) ctx.drawImage(SS.crate, -SS.crate.width / 2, -SS.crate.height / 2); else R(ctx, -6, -6, 12, 12, '#8c6133'); } else { R(ctx, -3, -3, 6, 6, '#3f5a2b'); R(ctx, -2, -2, 4, 2, '#6f8f4a'); R(ctx, -1, -5, 2, 2, '#c7c7c7'); } ctx.restore(); }
     FX.draw();
     ctx.restore();
-    drawSideHUD(this); drawWali(this);
+    drawSideHUD(this); drawCameoHUD(this); drawWali(this); drawCameo(this);
   },
   drawHostage(hs) {
     if (hs.state === 'gone') return;
@@ -2914,7 +3031,11 @@ function frame(now) {
     if (scene.gameplay) {
       if ((pressed.Escape || pressed.KeyP || vpad.pause || padJust(0, 9)) && !overlayActive() && !scene.finished) { if (paused) Pause.close(); else Pause.open(); }
       if (paused) uiUpdate();
-      else {
+      else if (scene.cameo) {
+        if (pressed.Digit9 && !scene.cameo.used) cameoTrigger(scene, true);
+        cameoTick(scene, rdt);
+        if (!scene.cameo.active) scene.update(rdt * timeScale);
+      } else {
         updateWali(scene, rdt);
         if (pressed.Digit9 && !scene.wali.used) triggerWali(scene);
         scene.update(rdt * timeScale);
@@ -2931,7 +3052,7 @@ function frame(now) {
   if (touchMode && innerHeight > innerWidth) { R(ctx, 0, 0, W, H, 'rgba(0,0,0,0.75)'); txt('↻  لف الموبايل بالعرض', W / 2, 120, { size: 16, align: 'center', bold: true }); }
   postFX();
   for (const k in pressed) delete pressed[k];
-  mouse.click = mouse.rclick = mouse.moved = false; vpad.skill = vpad.swap = vpad.pause = false;
+  mouse.click = mouse.rclick = mouse.moved = false; vpad.skill = vpad.swap = vpad.pause = vpad.cameo = false;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
