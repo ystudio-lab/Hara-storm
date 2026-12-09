@@ -171,13 +171,25 @@ const Snd = {
   fanfare() { if (!this.ready()) return; const t = this.ac.currentTime; [[523, 0, .12], [659, .12, .12], [784, .24, .12], [1047, .36, .22], [784, .6, .1], [1047, .7, .45]].forEach(([f, d, l]) => { this.osc('square', f, t + d, l, 0.07); this.osc('triangle', f / 2, t + d, l, 0.08); }); },
   honk() { if (this.ready() && this.gate('honk', 400)) { const t = this.ac.currentTime; this.osc('sawtooth', 392, t, 0.3, 0.08); this.osc('sawtooth', 330, t, 0.3, 0.08); this.osc('sawtooth', 392, t + 0.35, 0.2, 0.07); } },
   wali() { if (!this.ready()) return; const t = this.ac.currentTime; [523, 659, 784, 1046].forEach((f, i) => { this.osc('triangle', f, t + i * 0.11, 0.25, 0.12); this.osc('square', f / 2, t + i * 0.11, 0.18, 0.04); }); },
+  coin() {   // metallic gold chime
+    if (!this.ready() || !this.gate('coin', 70)) return; const t = this.ac.currentTime;
+    [[1568, 0], [2093, 0.07], [2637, 0.14], [3136, 0.22]].forEach(([f, d]) => { this.osc('square', f, t + d, 0.09, 0.05); this.osc('sine', f * 2.01, t + d, 0.35, 0.06); this.osc('triangle', f * 3.02, t + d, 0.12, 0.025); });
+    this.nz(t, 0.5, 0.05, 'highpass', 6500, 0.7);
+  },
+  chair() {  // plastic chair whack (سكسك)
+    if (!this.ready() || !this.gate('chair', 80)) return; const t = this.ac.currentTime;
+    this.nz(t, 0.09, 0.4, 'bandpass', 1500, 1.2); this.osc('triangle', 260, t, 0.1, 0.22, { to: 90 }); this.osc('square', 520, t + 0.01, 0.05, 0.08, { to: 180 });
+    this.nz(t + 0.03, 0.18, 0.08, 'bandpass', 700, 6);            // hollow plastic ring
+  },
 };
 try { Snd.muted = localStorage.getItem('harastorm_muted') === '1'; } catch (_) { }
+let musicPref = true; try { musicPref = localStorage.getItem('harastorm_music') !== '0'; } catch (_) { }
 
-// Looping Egyptian arcade beat: tabla (doum / tak / ka, maqsum & baladi rhythms) + plucked oud in maqam Hijaz.
+// Looping Egyptian arcade beat (إيقاع بلدي 16-Bit): tabla (doum / tak / ka, maqsum & baladi rhythms) + plucked oud in maqam Hijaz.
 const Music = {
-  timer: null, step: 0, next: 0, mode: 'menu',
-  BPM: { menu: 96, stage: 116, boss: 128, chase: 138, result: 90, pause: 80 },
+  timer: null, step: 0, next: 0, mode: 'menu', on: true,
+  toggle() { this.on = !this.on; try { localStorage.setItem('harastorm_music', this.on ? '1' : '0'); } catch (_) { } },
+  BPM: { menu: 96, stage: 116, boss: 142, chase: 138, result: 90, pause: 80 },
   // 16-step bars; D=doum T=tak K=ka
   RHY: {
     baladi: 'D-D---T-D---T-K-',
@@ -199,9 +211,11 @@ const Music = {
     this.next = Snd.ac.currentTime + 0.1;
     this.timer = setInterval(() => this.tick(), 25);
   },
+  init() { this.on = musicPref; },
   setMode(m) { if (m !== this.mode) { this.mode = m; } },
   tick() {
     const ac = Snd.ac; if (!ac || ac.state !== 'running') return;
+    if (!this.on) { this.next = ac.currentTime + 0.1; return; }
     const s16 = 60 / (this.BPM[this.mode] || 110) / 4;
     if (this.next < ac.currentTime - 0.2) this.next = ac.currentTime + 0.05;
     while (this.next < ac.currentTime + 0.12) { this.play(this.step, this.next, s16); this.next += s16; this.step = (this.step + 1) % 64; }
@@ -238,24 +252,35 @@ const Music = {
   duck(sec) { if (Snd.mus && Snd.ac) { const t = Snd.ac.currentTime; Snd.mus.gain.cancelScheduledValues(t); Snd.mus.gain.setTargetAtTime(0.14, t, 0.05); Snd.mus.gain.setTargetAtTime(0.42, t + sec, 0.3); } },
 };
 
-// Voice lines — optional .mp3 files next to index.html; silently skipped if missing, blocked or muted.
+Music.init();
+// Voice lines — optional .mp3 files (audio/*.mp3); silently skipped if missing, blocked or muted. One clip at a time.
 const Voice = {
-  FILES: { wali: 'wali_al_neam.mp3', boss: 'abou_douma.mp3', seksak: 'seksak.mp3', tea: 'squad_tea.mp3', swap: 'squad_switch.mp3' },
-  GAP: { wali: 0, boss: 0, seksak: 2500, tea: 1500, swap: 700 },
-  el: {}, bad: {}, last: {},
+  FILES: {
+    start: ['audio/mission_start.mp3'], wali: ['audio/sheikh_cameo.mp3', 'wali_al_neam.mp3'], loot: ['audio/loot_pickup.mp3'], hostage: ['audio/hostage_free.mp3'],
+    borai: ['audio/boss_borai.mp3', 'abou_douma.mp3'], end: ['audio/mission_end.mp3'],
+    boss: ['abou_douma.mp3'], seksak: ['seksak.mp3'], tea: ['squad_tea.mp3'], swap: ['squad_switch.mp3'],
+  },
+  GAP: { start: 0, wali: 0, loot: 700, hostage: 600, borai: 0, end: 0, boss: 0, seksak: 2500, tea: 1500, swap: 700 },
+  PRI: { end: 3, wali: 3, borai: 3, start: 2, boss: 2, hostage: 1, loot: 0, seksak: 0, tea: 0, swap: 0 },
+  el: {}, bad: {}, last: {}, src: {}, cur: null,
   load(id) {
     if (this.el[id] || this.bad[id]) return this.el[id];
+    const list = this.FILES[id]; if (!list) { this.bad[id] = true; return null; }
     try {
-      const a = new Audio(); a.preload = 'auto'; a.volume = 1;
-      a.addEventListener('error', () => { this.bad[id] = true; });
-      a.src = this.FILES[id]; this.el[id] = a; return a;
+      const a = new Audio(); a.preload = 'auto'; a.volume = 1; this.src[id] = 0;
+      a.addEventListener('error', () => { const i = (this.src[id] || 0) + 1; if (i < list.length) { this.src[id] = i; a.src = list[i]; } else this.bad[id] = true; });
+      a.src = list[0]; this.el[id] = a; return a;
     } catch (e) { this.bad[id] = true; return null; }
   },
   preload() { for (const id in this.FILES) this.load(id); },
+  playing() { const c = this.cur && this.el[this.cur]; return c && !c.paused && !c.ended ? c : null; },
   play(id) {
     if (Snd.muted || this.bad[id]) return;
-    const now = performance.now(); if (this.last[id] && now - this.last[id] < (this.GAP[id] || 0)) return; this.last[id] = now;
+    const now = performance.now(); if (this.last[id] && now - this.last[id] < (this.GAP[id] || 0)) return;
     const a = this.load(id); if (!a || this.bad[id]) return;
+    const c = this.playing();
+    if (c && this.cur !== id) { if ((this.PRI[id] || 0) <= (this.PRI[this.cur] || 0)) return; try { c.pause(); } catch (_) { } }   // never overlap voice clips
+    this.last[id] = now; this.cur = id;
     try {
       a.currentTime = 0;
       const p = a.play();
@@ -283,6 +308,7 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 
 function toGame(cx, cy) { const r = cv.getBoundingClientRect(); return [(cx - r.left) / r.width * W, (cy - r.top) / r.height * H]; }
 const BTN = {
+  music: { r: 9, x: 442, get y() { return BTN.mute.y; } },
   mute: { r: 9, x: 464, get y() { return scene && scene.gameplay ? 38 : (sceneName === 'RESULT' || sceneName === 'MISSION_COMPLETE') ? 62 : 14; } }, fire: { x: 438, y: 222, r: 24 }, skill: { x: 390, y: 244, r: 15 }, swap: { x: 396, y: 196, r: 13 }, pause: { x: 464, y: 14, r: 10 }, cameo: { x: 346, y: 240, r: 13 } };
 function inBtn(b, x, y) { return dist(x, y, b.x, b.y) <= b.r + 4; }
 cv.addEventListener('pointerdown', e => {
@@ -292,6 +318,7 @@ cv.addEventListener('pointerdown', e => {
     touchMode = true; e.preventDefault();
     const t = { x, y, sx: x, sy: y, role: 'tap' };
     if (inBtn(BTN.mute, x, y)) { t.role = 'mute'; Snd.toggleMute(); }
+    else if (inBtn(BTN.music, x, y)) { t.role = 'music'; Music.toggle(); }
     else if (scene && scene.gameplay && !paused && !overlayActive()) {
       if (inBtn(BTN.pause, x, y)) { t.role = 'pause'; vpad.pause = true; }
       else if (inBtn(BTN.fire, x, y)) { t.role = 'fire'; }
@@ -307,6 +334,7 @@ cv.addEventListener('pointerdown', e => {
   } else {
     touchMode = false; mouse.x = x; mouse.y = y;
     if (e.button === 0 && inBtn(BTN.mute, x, y)) { Snd.toggleMute(); return; }
+    if (e.button === 0 && inBtn(BTN.music, x, y)) { Music.toggle(); return; }
     if (e.button === 0) { mouse.down = true; mouse.click = true; }
     if (e.button === 2) { mouse.rdown = true; mouse.rclick = true; }
   }
@@ -2052,7 +2080,7 @@ class SideEnemy {
       sc.bullets.push({ x: gx, y: gy, vx: (tx - gx) / d * sp, vy: (ty - gy) / d * sp, dmg: sn ? 14 : 8, life: 2.5, team: 1, pierce: 1, col: sn ? '#ff3b3b' : '#ff7359', hit: [] });
       Snd.eshot(); FX.spark(gx, gy, '#ffcc66'); return;
     }
-    FX.slash(this.x, this.y - 6, this.facing, 20);
+    FX.slash(this.x, this.y - 6, this.facing, 20); if (this.kind === 'seksak') Snd.chair(); else Snd.hit();
     if (Math.abs(h.x - this.x) <= 26 && Math.abs(h.y - this.y) < 26) { h.takeDamage(this.shield > 0 ? 10 : 12, 1); if (this.shield > 0) h.knock(this.facing * 160); }
   }
   takeDamage(a, team, sx, sy) {
@@ -2095,7 +2123,7 @@ class SideBoss {
     Object.assign(this, { x, y: GROUND, vx: 0, vy: 0, onGround: true, team: 1, alive: true, boss: true, hp: 1600, max: 1600, facing: -1, active: false, phase: 1, bs: 'dormant', bt: 0, summonT: 3, dashT: 2, throwT: 2, stun: 0, anim: 0, flash: 0, deadT: 0, atkCd: 1, state: 'walk', st: 0, hitHero: false, r: 16 });
   }
   box() { return { x: this.x - 14, y: this.y - 58, w: 28, h: 58 }; }
-  activate() { this.active = true; this.bs = 'brawl'; Voice.play('boss'); Banner.set('BOSS: المارشال برعي', 2); }
+  activate() { this.active = true; this.bs = 'brawl'; Voice.play('borai'); Banner.set('BOSS: المارشال برعي', 2); }
   update(dt, sc) {
     if (!this.active) return;
     this.anim += dt; this.flash = Math.max(0, this.flash - dt); this.bt += dt; this.st += dt; this.atkCd = Math.max(0, this.atkCd - dt);
@@ -2667,7 +2695,7 @@ const LOOT = { gold: { v: 1500, ar: 'علبة الذهب' }, tv: { v: 1000, ar: 
 const LOOT_ORDER = ['gold', 'tv', 'radio', 'fan', 'crate'];
 const MBanner = {
   k: null, t: 0, d: 0, sub: '',
-  show(k, d, sub = '') { this.k = k; this.t = 0; this.d = d; this.sub = sub; },
+  show(k, d, sub = '') { this.k = k; this.t = 0; this.d = d; this.sub = sub; Voice.play(k === 'start' ? 'start' : 'end'); },
   update(dt) { if (this.k) { this.t += dt; if (this.t > this.d + 0.4) this.k = null; } },
   draw() {
     if (!this.k) return;
@@ -2822,7 +2850,7 @@ SCENES.S11 = {
     };
     C.layout(this, H);
     this.bgSide = null;
-    if (C.mission) MBanner.show('start', 3, C.sub); else Banner.set(C.title, 2.5);
+    if (C.mission) MBanner.show('start', 3, C.sub); else { Banner.set(C.title, 2.5); Voice.play('start'); }
   },
   get hero() { return this.heroes.find(h => h.alive) || this.heroes[0]; },
   nearestHero(x) { let b = null, bd = 1e9; for (const h of this.heroes) if (h.alive) { const d = Math.abs(h.x - x); if (d < bd) { bd = d; b = h; } } return b || this.heroes[0]; },
@@ -2935,7 +2963,7 @@ SCENES.S11 = {
     if (hs.state !== 'tied') return;
     hs.state = 'free'; hs.t = 0; this.rescued++; this.score += 1000;
     FX.text(hs.x, hs.y - 46, 'تسلم إيدك يا بطل!', '#80ff80'); Snd.ok();
-    this.pickups.push({ x: hs.x, y: hs.y - 30, vy: -120, type: hs.drop, t: 0 });
+    this.pickups.push({ x: hs.x, y: hs.y - 30, vy: -120, type: hs.drop, t: 0 }); Voice.play('hostage');
     cameoAdd(this, 20);
   },
   screenClear() {
@@ -2943,7 +2971,7 @@ SCENES.S11 = {
     this.shake = 8;
   },
   collect(p, h) {
-    if (p.type.startsWith('L_')) { const k = p.type.slice(2), L = LOOT[k]; this.loot[k] = (this.loot[k] || 0) + 1; this.lootGot++; this.lootPts += L.v; this.score += L.v; FX.text(h.x, h.y - 50, `${L.ar}  +${fmtN(L.v)}`, '#ffd24d'); FX.ring(h.x, h.y - 20, 18, '#ffd24d', 0.3); Snd.ok(); return; }
+    if (p.type.startsWith('L_')) { const k = p.type.slice(2), L = LOOT[k]; this.loot[k] = (this.loot[k] || 0) + 1; this.lootGot++; this.lootPts += L.v; this.score += L.v; FX.text(h.x, h.y - 50, `${L.ar}  +${fmtN(L.v)}`, '#ffd24d'); FX.ring(h.x, h.y - 20, 18, '#ffd24d', 0.3); Snd.coin(); Voice.play('loot'); return; }
     if (p.type === 'TEA') { h.heal(Math.round(h.maxHp * 0.4)); FX.text(h.x, h.y - 50, 'شاي في الخمسينة! +40% HP', '#80ff80'); Snd.tea(); Voice.play('tea'); }
     else { const w = SIDE_WEAPONS[p.type]; h.wpn = p.type; h.ammo = w.ammo; FX.text(h.x, h.y - 50, `${w.en}!  ${w.ar}`, '#ffd24d'); Snd.ok(); }
     this.score += 500;
@@ -2984,7 +3012,7 @@ SCENES.S11 = {
           this.bullets = this.bullets.filter(b => b.team !== 1); this.enemyLobs = []; this.rollers = []; MBanner.show('end', 2.5);
           for (let i = 0; i < 11; i++) this.timers.push({ t: 0.15 + i * 0.22, fn: () => this.firework() });
           this.timers.push({ t: 3.0, fn: () => endStage(this, true) });
-        } else { Banner.set('MISSION COMPLETE!', 2.4); this.timers.push({ t: 2.6, fn: () => endStage(this, true) }); }
+        } else { Banner.set('MISSION COMPLETE!', 2.4); Voice.play('end'); this.timers.push({ t: 2.6, fn: () => endStage(this, true) }); }
       }
     }
   },
@@ -3313,7 +3341,7 @@ class CmdVehicle extends BossBase {
   constructor() { super({ x: 640, y: 248, hp: 2300, nameAr: 'المارشال برعي', bw: 54, bh: 62, baseX: 318, mgT: 2.2, rocketT: 4, motoT: 5, ramT: 9, volT: 2, grT: 4, spT: 7, turretHp: 300, ramp: false, passes: 0, ramBack: false }); this.noStun = true; this.facing = 1; }
   box() { return { x: this.x - 54, y: this.y - 62, w: 108, h: 62 }; }
   settle() { this.vy = 0; }
-  activate() { this.active = true; this.bs = 'enter'; this.bt = 0; Voice.play('boss'); Banner.set('BOSS: المارشال برعي', 2.2); }
+  activate() { this.active = true; this.bs = 'enter'; this.bt = 0; Voice.play('borai'); Banner.set('BOSS: المارشال برعي', 2.2); }
   breakTurret() { this.turretHp = 0; FX.boom(this.x, this.y - 66, 22); Snd.boom(); Banner.set('البرج اتدمّر!', 1.2); if (this._sc) this._sc.shake = 6; }
   filter(a, sx, sy, blast) {
     const top = !blast && sy !== undefined && sy < this.y - 40;
@@ -3422,7 +3450,7 @@ SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
     at(27, () => this.spawnLorry(80, 1)); at(32, () => { for (let i = 0; i < 3; i++) this.timers.push({ t: i * 0.8, fn: () => this.spawnMoto('board') }); }); at(37, () => this.drop('S'));
     at(40, () => { this.spawnMoto('gun'); this.spawnMoto('gun'); this.spawnMoto('gun'); }); at(46, () => this.spawnLorry(120, 2)); at(54, () => this.drop('TEA'));
     this.sched = S; this.bossAt = 62;
-    Banner.set('1-6  الطريق الدائري  —  MISSION START!', 2.5);
+    Banner.set('1-6  الطريق الدائري  —  MISSION START!', 2.5); Voice.play('start');
   },
   spawnMoto(mode) {
     const board = mode === 'board', e = new ChaseMoto(mode, board ? -50 : W + 40, board ? 262 : pick([250, 258, 264]), pick(['thug', 'gunman', 'thug']));
@@ -3460,7 +3488,7 @@ SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
     FX.update(dt);
     if (!this.finished) {
       if (!this.heroes.some(x => x.alive)) { this.finished = true; Banner.set('البطل وقع!', 1.5); this.timers.push({ t: 2, fn: () => endStage(this, false) }); }
-      else if (this.bossStarted && !this.boss.alive) { this.finished = true; this.onKill(this.boss, h); Banner.set('MISSION COMPLETE!', 2.4); Snd.fanfare(); for (const e of this.enemies) if (e.alive) e.takeDamage(9999, 0); this.timers.push({ t: 3.2, fn: () => endStage(this, true) }); }
+      else if (this.bossStarted && !this.boss.alive) { this.finished = true; this.onKill(this.boss, h); Banner.set('MISSION COMPLETE!', 2.4); Voice.play('end'); Snd.fanfare(); for (const e of this.enemies) if (e.alive) e.takeDamage(9999, 0); this.timers.push({ t: 3.2, fn: () => endStage(this, true) }); }
     }
   },
   draw() {
@@ -3754,7 +3782,15 @@ const Pause = {
 };
 
 // ---------------------------------------------------------------- mute / unmute HUD button (all screens)
+function drawMusicButton() {
+  const b = BTN.music, on = Music.on && !Snd.muted, hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2, c = on ? '#ffe680' : '#bfbfbf';
+  disc(ctx, b.x, b.y, b.r, hover ? 'rgba(90,60,20,0.95)' : 'rgba(15,12,10,0.8)');
+  ctx.strokeStyle = on ? '#ffd24d' : '#ff6650'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
+  R(ctx, b.x + 1, b.y - 5, 1, 9, c); disc(ctx, b.x - 1, b.y + 3, 2.2, c); R(ctx, b.x + 1, b.y - 5, 4, 2, c);
+  if (!Music.on) { ctx.strokeStyle = '#ff6650'; ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + 6); ctx.lineTo(b.x + 6, b.y - 6); ctx.stroke(); }
+}
 function drawMuteButton() {
+  drawMusicButton();
   const b = BTN.mute, hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2;
   disc(ctx, b.x, b.y, b.r, hover ? 'rgba(90,60,20,0.95)' : 'rgba(15,12,10,0.8)');
   ctx.strokeStyle = Snd.muted ? '#ff6650' : '#ffd24d'; ctx.lineWidth = 1;
@@ -3800,6 +3836,7 @@ function frame(now) {
   pollPads();
   menuInput.cool = Math.max(0, (menuInput.cool || 0) - rdt);
   if (pressed.KeyM) Snd.toggleMute();
+  if (pressed.KeyB) Music.toggle();
   if (scene) Music.setMode(paused ? 'pause' : sceneName === 'S11' ? (scene.bossStarted && scene.boss.alive ? 'boss' : 'stage') : sceneName === 'S16' ? (scene.bossStarted && scene.boss && scene.boss.alive ? 'boss' : 'chase') : (sceneName === 'RESULT' || sceneName === 'MISSION_COMPLETE' || sceneName === 'CREDITS') ? 'result' : 'menu');
   if (pressed.KeyP && !(scene && scene.gameplay)) ps1On = !ps1On;
   if (fadeTo) { fade += rdt * 5; if (fade >= 1) { setScene(fadeTo); fadeTo = null; fade = 1; } }
