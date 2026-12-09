@@ -2189,8 +2189,8 @@ class SideBoss {
     if (this.stun > 0) { this.stun -= dt; if (this.stun <= 0) this.bs = 'brawl'; sc.moveBody(this, 0, this.vy * dt); return; }
     const h = sc.nearestHero(this.x), dx = h.x - this.x; let mx = 0;
     switch (this.bs) {
-      case 'summon': if (this.bt > 0.8) { for (let i = 0; i < 2; i++) sc.spawn('gunman', sc.cam + W + 16 + i * 20); FX.text(this.x, this.y - 70, 'يا حرس!!', '#ff8059'); this.setBS('brawl'); } break;
-      case 'tele': if (this.bt < 0.45) this.facing = Math.sign(dx) || this.facing; if (this.bt > 0.75) { this.setBS('dash'); this.hitHero = false; } break;
+      case 'summon': if (this.bt > 0.8) { for (let i = 0, n = Math.max(0, Math.min(2, 3 - sc.enemies.filter(e => e.alive).length)); i < n; i++) sc.spawn('gunman', sc.cam + W + 16 + i * 30); FX.text(this.x, this.y - 70, 'يا حرس!!', '#ff8059'); this.setBS('brawl'); } break;
+      case 'tele': if (this.bt < 0.45) this.facing = Math.sign(dx) || this.facing; if (this.bt > 0.95) { this.setBS('dash'); this.hitHero = false; } break;
       case 'dash': {
         mx = this.facing * 4.6;
         if (!this.hitHero && h.alive && rectsOverlap(this.box(), h.box())) { this.hitHero = true; h.takeDamage(30, 1); h.knock(this.facing * 260); h.vy = -160; }
@@ -2423,12 +2423,14 @@ function bgStage1(sx, cam) {
 }
 // ---- stages 2 / 3 : panoramic band (parallax 0.35) + light foreground layer (0.8) + street (1.0); procedural theme as fallback
 function fgSouq(cam) {   // bunting strings in the terracotta / cream / olive palette
-  const o = -((cam * 0.8) % 240), cols = ['#C46B43', '#F4EFE6', '#6B705C', '#5C4033'];
+  ctx.globalAlpha = 0.55; const o = -((cam * 0.8) % 240), cols = ['#C46B43', '#F4EFE6', '#6B705C', '#5C4033'];
   for (let i = -1; i < 4; i++) for (let k = 0; k < 12; k++) { const x = Math.round(i * 240 + o + k * 20), y = Math.round(8 + Math.sin(k / 12 * Math.PI) * 9); if (k === 0) continue; R(ctx, x, y - 1, 21, 1, '#5C4033'); pxPoly(ctx, [[x + 4, y], [x + 14, y], [x + 9, y + 9]], cols[(k + i) & 3]); }
+  ctx.globalAlpha = 1;
 }
 function fgRoof(cam) {   // clothesline with washing
-  const o = -((cam * 0.8) % 300), cols = ['#C46B43', '#F4EFE6', '#6B705C', '#5C4033'];
+  ctx.globalAlpha = 0.55; const o = -((cam * 0.8) % 300), cols = ['#C46B43', '#F4EFE6', '#6B705C', '#5C4033'];
   for (let i = -1; i < 3; i++) { const x0 = Math.round(i * 300 + o); R(ctx, x0, 20, 2, 54, '#5C4033'); R(ctx, x0 + 300, 20, 2, 54, '#5C4033'); for (let x = 0; x < 300; x += 2) R(ctx, x0 + x, 22 + Math.round(Math.sin(x / 300 * Math.PI) * 6), 2, 1, '#3a2a22'); for (let k = 0; k < 5; k++) { const x = x0 + 30 + k * 50, y = 24 + Math.round(Math.sin((30 + k * 50) / 300 * Math.PI) * 6); R(ctx, x, y, 12, 17 - (k & 1) * 4, cols[(k + i + 8) & 3]); R(ctx, x, y, 12, 1, 'rgba(0,0,0,0.25)'); } }
+  ctx.globalAlpha = 1;
 }
 function bgSheetStage(sx, cam) {
   const cfg = STAGE_CONFIGS[currentStage], art = stageArt(currentStage);
@@ -2494,13 +2496,17 @@ function solidRoof(s) {
   return false;
 }
 const STAGE_CONFIGS = {
-  1: { id: '1-1', name: 'مدخل الحارة', theme: null, bg: bgStage1 },
+  1: { id: '1-1', name: 'مدخل الحارة', theme: null, bg: bgStage1, veil: 0.1 },
   2: { id: '1-2', name: 'سوق الجمعة', theme: 'souk', bg: bgSheetStage, fg: fgSouq, decor: ['lamp', 'cage'], solid: solidSouq, crate: { h1: 26, h2: 38, aspect: 1.32 }, boss: 'shahin' },
   3: { id: '1-3', name: 'سطوح السيدة', theme: 'roof', bg: bgSheetStage, fg: fgRoof, decor: ['tank'], solid: solidRoof, crate: { h1: 24, h2: 36, aspect: 1.53 }, boss: 'winch' },
   4: { id: '1-4', name: 'ورشة السبتية', theme: 'yard', bg: bgTheme },
   5: { id: '1-5', name: 'موقف الميكروباص', theme: 'station', bg: bgTheme },
 };
-function renderStageBackground(g, cam, sx = 0) { (STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]).bg(sx, cam); }
+function renderStageBackground(g, cam, sx = 0) {
+  const cfg = STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]; cfg.bg(sx, cam);
+  ctx.fillStyle = 'rgba(244,239,230,' + (cfg.veil || 0.16) + ')'; ctx.fillRect(0, 0, W, H);   // cream veil: backdrop sits softer than characters, props and bullets
+  ctx.fillStyle = 'rgba(244,239,230,0.07)'; ctx.fillRect(0, GY, W, H - GY);
+}
 function drawStageSolid(s) { const c = STAGE_CONFIGS[currentStage]; return !!(c && c.solid && c.solid(s)); }
 
 // ---- extra solids (market stalls, gramophones, rooftop blocks, coops, dishes, scrap, barricades, microbuses)
@@ -2657,7 +2663,7 @@ class BossBase {
 // ---- 1-2  المعلم شاهين : swings a giant brass chandelier, rolls wooden barrels
 class Shahin extends BossBase {
   constructor(x) { super({ x, hp: 1500, nameAr: 'المعلم شاهين', bw: 15, bh: 60, barrelT: 3, slamT: 6 }); }
-  onPhase(p, sc) { Banner.set(p === 2 ? 'شاهين اتعصّب!' : 'شاهين هيولّعها!', 1.3); this.barrelT = 1; if (p === 2) for (let i = 0; i < 2; i++) sc.spawn('thug', sc.cam + W + 16 + i * 22); }
+  onPhase(p, sc) { Banner.set(p === 2 ? 'شاهين اتعصّب!' : 'شاهين هيولّعها!', 1.3); this.barrelT = 1; if (p === 2) for (let i = 0, n = Math.max(0, Math.min(2, 3 - sc.enemies.filter(e => e.alive).length)); i < n; i++) sc.spawn('thug', sc.cam + W + 16 + i * 30); }
   update(dt, sc) {
     if (!this.pre(dt, sc)) return;
     this.barrelT -= dt; this.slamT -= dt; this.turnT -= dt;
@@ -2684,7 +2690,7 @@ class Shahin extends BossBase {
         if (this.state === 'walk') this.facing = Math.sign(dx) || this.facing;
         if (this.phase >= 3 && this.slamT <= 0) { this.slamT = 6.5; this.setBS('slam'); break; }
         if (this.barrelT <= 0 && Math.abs(dx) > 70 && this.state === 'walk') { this.barrelT = [0, 6, 4.4, 3.4][this.phase]; this.setBS('barrels'); break; }
-        const busy = this.melee(sc, h, dx, { r: 50, wind: 0.65, rec: 0.45, dmg: 26, kx: 220, cd: 1.2 });
+        const busy = this.melee(sc, h, dx, { r: 50, wind: 0.8, rec: 0.45, dmg: 26, kx: 220, cd: 1.5 });
         if (!busy) mx = Math.sign(dx) * (Math.abs(dx) > 38 ? 1 : 0);
       }
     }
@@ -2744,7 +2750,7 @@ class Winch extends BossBase {
         if (this.hopT <= 0) { this.target = this.ledges.length > 1 ? 1 - ci : 0; this.setBS('hop'); break; }
         if (this.phase >= 2 && this.rainT <= 0 && this.state === 'walk') { this.rainT = this.phase === 2 ? 7 : 5; this.setBS('rain'); break; }
         if (this.throwT <= 0 && this.state === 'walk') { this.throwT = [0, 2.8, 2.1, 1.5][this.phase]; this.kind2 = (this.pick++ % 2) ? 'rubble' : 'crate'; this.setBS('throw'); break; }
-        const busy = (Math.abs(h.y - this.y) < 34) && this.melee(sc, h, dx, { r: 44, wind: 0.5, rec: 0.4, dmg: 24, kx: 240, cd: 1.3 });
+        const busy = (Math.abs(h.y - this.y) < 34) && this.melee(sc, h, dx, { r: 44, wind: 0.65, rec: 0.4, dmg: 24, kx: 240, cd: 1.6 });
         if (!busy && this.state !== 'walk') this.state = 'walk';
       }
     }
@@ -2819,7 +2825,7 @@ class Hankoush extends BossBase {
         if (this.phase >= 3 && this.torchT <= 0 && Math.abs(dx) < 100 && this.state === 'walk') { this.torchT = 5; this.setBS('torch'); break; }
         if (this.chargeT <= 0 && this.state === 'walk') { this.chargeT = [0, 5.5, 4.2, 3.4][this.phase]; this.facing = Math.sign(dx) || this.facing; this.setBS('rev'); break; }
         if (this.phase >= 2 && this.wrenchT <= 0 && Math.abs(dx) > 80 && this.state === 'walk') { this.wrenchT = this.phase === 2 ? 4.5 : 3.2; this.setBS('wrench'); break; }
-        const busy = this.melee(sc, h, dx, { r: 40, wind: 0.45, rec: 0.5, dmg: 18, kx: 200, cd: 1.3 });
+        const busy = this.melee(sc, h, dx, { r: 40, wind: 0.6, rec: 0.5, dmg: 18, kx: 200, cd: 1.6 });
         if (!busy) mx = Math.sign(dx) * (Math.abs(dx) > 34 ? 0.7 : 0);
       }
     }
@@ -2949,41 +2955,53 @@ function drawAmmoHUD(sc) {
   });
 }
 
+const MAX_ACTIVE = 4;   // standard enemies alive at once (boss excluded)
+function drawGo(sc) {
+  if (!(sc.goT > 0) || sc.bossStarted) return;
+  if (Math.floor(sc.t * 3) % 2) { const x = W - 58; R(ctx, x - 6, 96, 56, 22, 'rgba(23,17,13,0.55)'); txt('GO', x, 99, { size: 14, bold: true, color: '#ffd24d', shadow: true }); const a = 3 + Math.round(Math.sin(sc.t * 8) * 2); pxPoly(ctx, [[x + 28 + a, 100], [x + 40 + a, 107], [x + 28 + a, 114]], '#ffd24d'); }
+}
+const TELE_BS = ['slam', 'barrels', 'throw', 'rain', 'tele', 'ramwarn', 'rev', 'honk', 'summon', 'hop'];
+function drawTelegraph(b) {   // readable wind-up: red floor strip + alert mark before any boss attack
+  const wind = b.state === 'windup', sp = TELE_BS.includes(b.bs) && b.bt < 0.9;
+  if (!wind && !sp) return;
+  const f = b.facing >= 0 ? 1 : -1, bl = Math.floor(performance.now() / 110) % 2, hy = Math.round(b.y - (b.bh || 60) - 16);
+  ctx.globalAlpha = bl ? 0.4 : 0.2; R(ctx, f > 0 ? b.x : b.x - 96, GROUND - 2, 96, 4, '#ff3b30'); ctx.globalAlpha = 1;
+  if (b.bs === 'slam') ringPath(b.x, GROUND - 2, 44, bl ? '#ff5940' : '#ffd24d', 2);
+  R(ctx, b.x - 6, hy - 1, 12, 15, '#17110d'); R(ctx, b.x - 5, hy, 10, 13, bl ? '#ffd24d' : '#ff9926'); txt('!', b.x, hy - 1, { size: 12, bold: true, align: 'center', color: '#8a1d12', shadow: false });
+}
 const SIDE_CFG = {};
 SIDE_CFG['1-1'] = {
   theme: null, mission: true, sub: 'استرجع مسروقات الحارة وحرر الأهالي', title: '1-1  مدخل الحارة  —  MISSION START!', bossName: 'المارشال برعي', boss: () => new SideBoss(2600),
   layout(sc, H) {
-    [260, 980, 1650, 2350].forEach(x => H.crate(x)); [520, 1300, 1900].forEach(x => H.crate(x, 2)); [760, 2560].forEach(x => H.crate(x));
-    if (H.swd) [360, 820, 1470, 2190].forEach(H.sandbag);
-    [880, 1560, 2450].forEach(H.cart);
-    H.ledge(590, 50, 74); H.ledge(1170, 56, 84); H.ledge(1420, 48, 70); H.ledge(1990, 52, 80);
-    [700, 1240, 2300, 1830].forEach(x => H.prop('gas', x)); [940, 1780].forEach(x => H.prop('jar', x)); [1100, 2060].forEach(x => H.prop('laundry', x));
+    [260, 1650].forEach(x => H.crate(x)); [520, 1300].forEach(x => H.crate(x, 2));
+    if (H.swd) [820, 1470].forEach(H.sandbag);
+    [1900].forEach(H.cart);
+    H.ledge(590, 50, 74); H.ledge(1170, 56, 84); H.ledge(1990, 52, 80);
+    [700, 1830].forEach(x => H.prop('gas', x)); [1780].forEach(x => H.prop('jar', x)); [1100].forEach(x => H.prop('laundry', x));
     [470, 1050, 2120].forEach(x => H.host(x));
     H.lcrate(640, 'tv'); H.lcrate(1380, 'radio'); H.lcrate(1990, 'fan');
-    H.thief(900, 'gold'); H.thief(1700, 'crate'); H.thief(2130, 'gold'); H.pigeon(700); H.pigeon(1750);
-    sc.waves = [
-      [140, [['thug', 'R'], ['thug', 'R', 30]]], [380, [['gunman', 'R'], ['thug', 'R', 40]]], [640, [['seksak', 'R'], ['thrower', 'R', 60]]],
-      [880, [['thug', 'L'], ['thug', 'R'], ['gunman', 'R', 50]]], [1140, [['seksak', 'R'], ['seksak', 'R', 40], ['thrower', 'R', 90]]],
-      [1400, [['gunman', 'R'], ['gunman', 'R', 60], ['thug', 'L']]], [1640, [['thug', 'R'], ['thug', 'R', 24], ['thug', 'R', 48], ['thrower', 'R', 100]]],
-      [1900, [['seksak', 'R'], ['gunman', 'R', 60], ['thug', 'R', 30]]],
+    H.thief(940, 'gold'); H.thief(1600, 'crate'); H.thief(2130, 'gold'); H.pigeon(1000); H.pigeon(1960);
+    sc.waves = [   // beats: scout · scout · LOCK · scout · LOCK · scout · LOCK · scout
+      [260, [['thug', 'R']]], [560, [['gunman', 'R'], ['thug', 'R', 40]]], [800, [['thug', 'R'], ['thug', 'R', 40], ['gunman', 'R', 80]], 1],
+      [1100, [['thug', 'L']]], [1300, [['seksak', 'R'], ['thrower', 'R', 60], ['thug', 'L']], 1], [1580, [['gunman', 'R']]],
+      [1780, [['thug', 'R'], ['thug', 'R', 30], ['seksak', 'R', 60], ['thrower', 'R', 90]], 1], [2040, [['gunman', 'R']]],
     ];
   },
 };
 SIDE_CFG['1-2'] = {
   theme: 'souk', title: '1-2  سوق الجمعة  —  MISSION START!', bossName: 'المعلم شاهين', boss: () => new Shahin(2600),
   layout(sc, H) {
-    [300, 1020, 1700].forEach(x => H.crate(x)); [640, 1480].forEach(x => H.crate(x, 2));
-    [420, 900, 1330, 1850, 760, 1590].forEach(x => H.box('stall', x, 46, 22)); [560, 1180, 2000].forEach(x => H.box('gramo', x, 28, 18));
-    [190, 830, 1250, 1950, 2400].forEach(x => H.decor('lamp', x));
-    H.ledge(470, 50, 80, 'awn'); H.ledge(1110, 54, 90, 'awn'); H.ledge(1340, 48, 70, 'awn'); H.ledge(1750, 52, 86, 'awn');
+    [250].forEach(x => H.crate(x)); [1480].forEach(x => H.crate(x, 2));
+    [680, 1330, 1850].forEach(x => H.box('stall', x, 46, 22)); [560, 2000].forEach(x => H.box('gramo', x, 28, 18));
+    [190, 1250, 1950].forEach(x => H.decor('lamp', x));
+    H.ledge(470, 50, 80, 'awn'); H.ledge(1110, 54, 90, 'awn'); H.ledge(1750, 52, 86, 'awn');
     H.decor('cage', 510, GROUND - 50 + 6); H.decor('cage', 1155, GROUND - 54 + 6); H.decor('cage', 1793, GROUND - 52 + 6);
-    [700, 1520, 2060].forEach(x => H.prop('gas', x)); [1000, 1880].forEach(x => H.prop('jar', x)); [1160, 2000].forEach(x => H.prop('laundry', x));
+    [900, 2060].forEach(x => H.prop('gas', x)); [1880].forEach(x => H.prop('jar', x)); [1160].forEach(x => H.prop('laundry', x));
     [430, 960, 1560, 2090].forEach(x => H.host(x));
     sc.waves = [
-      [130, [['thug', 'R'], ['thug', 'R', 30]]], [360, [['gunman', 'R'], ['thug', 'R', 40]]], [610, [['thug', 'L'], ['thug', 'R'], ['thrower', 'R', 70]]],
-      [850, [['seksak', 'R'], ['gunman', 'R', 50], ['thug', 'R', 30]]], [1100, [['thug', 'R'], ['thug', 'R', 26], ['thrower', 'R', 80]]],
-      [1350, [['seksak', 'R'], ['seksak', 'R', 40], ['gunman', 'L', 20]]], [1600, [['gunman', 'R'], ['gunman', 'R', 50], ['thug', 'L'], ['thrower', 'R', 100]]],
-      [1860, [['thug', 'R'], ['thug', 'R', 24], ['seksak', 'R', 50], ['gunman', 'R', 80]]], [2060, [['thug', 'L'], ['thug', 'R'], ['thrower', 'R', 60]]],
+      [250, [['thug', 'R']]], [560, [['gunman', 'R'], ['thug', 'R', 40]]], [820, [['thug', 'R'], ['thrower', 'R', 60], ['thug', 'L']], 1],
+      [1100, [['seksak', 'R']]], [1380, [['gunman', 'R'], ['gunman', 'R', 60], ['thug', 'L']], 1], [1650, [['thug', 'R']]],
+      [1840, [['seksak', 'R'], ['thug', 'R', 30], ['thrower', 'R', 60], ['gunman', 'R', 90]], 1], [2060, [['gunman', 'R']]],
     ];
   },
 };
@@ -2991,35 +3009,33 @@ SIDE_CFG['1-3'] = {
   theme: 'roof', title: '1-3  سطوح السيدة  —  MISSION START!', bossName: 'الونش', boss: () => new Winch(2515),
   layout(sc, H) {
     H.block(330, 80, 34); H.block(600, 100, 48); H.block(610, 56, 48, 48);
-    H.box('coop', 900, 44, 31); H.box('dish', 1030, 24, 18); H.block(1180, 110, 40); H.box('coop', 1190, 44, 31, 40);
-    H.block(1500, 90, 48); H.block(1510, 52, 48, 48); H.box('dish', 1700, 24, 18); H.box('coop', 1840, 44, 31); H.box('dish', 1990, 24, 18);
-    H.crate(460); H.crate(1350, 2); H.crate(2040); H.box('dish', 640, 24, 18, 96); [200, 800, 1590, 2130].forEach(x => H.decor('tank', x));
+    H.box('coop', 900, 44, 31); H.block(1180, 110, 40); H.box('coop', 1190, 44, 31, 40);
+    H.block(1500, 90, 48); H.block(1510, 52, 48, 48); H.box('dish', 1700, 24, 18);
+    H.crate(460); H.crate(1350, 2); H.box('dish', 640, 24, 18, 96); [200, 800, 1590].forEach(x => H.decor('tank', x));
     H.ledge(2290, 48, 72, 'roof'); H.ledge(2340, 96, 90, 'roof'); H.ledge(2570, 48, 72, 'roof'); H.ledge(2470, 96, 90, 'roof');
     sc.boss.ledges = [{ x1: 2340, x2: 2430 }, { x1: 2470, x2: 2560 }];
-    [760, 1300, 1760].forEach(x => H.prop('gas', x)); [1000, 1620].forEach(x => H.prop('jar', x));
+    [760, 1760].forEach(x => H.prop('gas', x)); [1000].forEach(x => H.prop('jar', x));
     [380, 840, 1420, 2000].forEach(x => H.host(x));
     sc.waves = [
-      [130, [['thug', 'R'], ['thug', 'R', 30]]], [400, [['sniper', 'A', 610, 96], ['thug', 'R'], ['gunman', 'R', 50]]], [700, [['thug', 'R'], ['thug', 'L'], ['thrower', 'R', 70]]],
-      [930, [['seksak', 'R'], ['gunman', 'R', 50]]], [1010, [['sniper', 'A', 1180, 40]]], [1260, [['thug', 'R'], ['thug', 'R', 26], ['gunman', 'R', 60]]],
-      [1340, [['sniper', 'A', 1510, 96], ['sniper', 'A', 1500, 48]]], [1600, [['seksak', 'R'], ['thug', 'L'], ['thrower', 'R', 90]]],
-      [1880, [['thug', 'R'], ['gunman', 'R', 40], ['seksak', 'R', 70]]], [2050, [['thug', 'L'], ['thug', 'R'], ['gunman', 'R', 60]]],
+      [200, [['thug', 'R']]], [430, [['sniper', 'A', 610, 96], ['thug', 'R']]], [730, [['thug', 'R'], ['thug', 'L'], ['thrower', 'R', 70]], 1],
+      [1000, [['sniper', 'A', 1180, 40]]], [1290, [['gunman', 'R'], ['thug', 'R', 40], ['seksak', 'R', 80]], 1], [1560, [['sniper', 'A', 1510, 96], ['thug', 'R']]],
+      [1800, [['seksak', 'R'], ['thug', 'L'], ['thrower', 'R', 60], ['gunman', 'R', 90]], 1], [2060, [['gunman', 'R']]],
     ];
   },
 };
 SIDE_CFG['1-4'] = {
   theme: 'yard', title: '1-4  ورشة السبتية  —  MISSION START!', bossName: 'الأسطى حنكش', boss: () => new Hankoush(2600),
   layout(sc, H) {
-    H.box('junk', 430, 56, 26); H.box('junk', 1010, 56, 26); H.box('junk', 1010, 56, 26, 26, { hue: 1 }); H.box('junk', 1760, 56, 26, 0, { hue: 1 });
-    [650, 1300, 1620].forEach(x => H.box('tires', x, 22, 24)); [1200].forEach(x => H.crate(x, 2)); [860, 1900].forEach(x => H.crate(x));
-    H.ledge(560, 50, 80, 'scaff'); H.ledge(1140, 54, 84, 'scaff'); H.ledge(1450, 50, 76, 'scaff'); H.ledge(1990, 52, 80, 'scaff');
-    [520, 790, 1040, 1180, 1420, 1680, 1930, 2130].forEach(x => H.prop('gas', x));
+    H.box('junk', 430, 56, 26); H.box('junk', 1010, 56, 26); H.box('junk', 1760, 56, 26, 0, { hue: 1 });
+    [650, 1620].forEach(x => H.box('tires', x, 22, 24)); [1200].forEach(x => H.crate(x, 2)); [1900].forEach(x => H.crate(x));
+    H.ledge(560, 50, 80, 'scaff'); H.ledge(1140, 54, 84, 'scaff'); H.ledge(1990, 52, 80, 'scaff');
+    [790, 1420, 1930].forEach(x => H.prop('gas', x));
     [2330, 2470, 2610].forEach(x => H.prop('gas', x));
     [460, 1000, 1560, 2090].forEach(x => H.host(x));
     sc.waves = [
-      [130, [['thug', 'R'], ['thug', 'R', 30]]], [370, [['gunman', 'R'], ['thug', 'R', 40], ['thrower', 'R', 90]]], [640, [['seksak', 'R'], ['thug', 'L']]],
-      [890, [['thug', 'R'], ['thug', 'R', 24], ['gunman', 'R', 60]]], [1130, [['seksak', 'R'], ['seksak', 'R', 40], ['thrower', 'R', 80]]],
-      [1380, [['gunman', 'R'], ['gunman', 'R', 50], ['thug', 'L'], ['thug', 'R', 70]]], [1640, [['seksak', 'R'], ['thug', 'R', 30], ['thrower', 'R', 100]]],
-      [1880, [['thug', 'R'], ['thug', 'R', 24], ['seksak', 'R', 50], ['gunman', 'L', 20]]],
+      [220, [['thug', 'R']]], [520, [['gunman', 'R'], ['thug', 'R', 40]]], [820, [['thug', 'R'], ['thug', 'R', 40], ['thrower', 'R', 80]], 1],
+      [1080, [['seksak', 'R']]], [1340, [['gunman', 'R'], ['gunman', 'R', 60], ['thug', 'L']], 1], [1600, [['thug', 'R']]],
+      [1820, [['seksak', 'R'], ['thug', 'R', 30], ['thrower', 'R', 60], ['gunman', 'L', 20]], 1], [2060, [['gunman', 'R']]],
     ];
   },
 };
@@ -3027,16 +3043,15 @@ SIDE_CFG['1-5'] = {
   theme: 'station', title: '1-5  موقف الميكروباص  —  MISSION START!', bossName: 'كبير الموقف', boss: () => new Kabir(2560),
   layout(sc, H) {
     H.box('bus', 520, 84, 34, 0, { hue: 0 }); H.box('bus', 1230, 84, 34, 0, { hue: 1 }); H.box('bus', 1900, 84, 34, 0, { hue: 2 });
-    [330, 780, 1050, 1530, 1700, 2100].forEach(x => H.box('barricade', x, 46, 17)); H.crate(940); H.crate(1620, 2);
+    [330, 1050, 1700, 2100].forEach(x => H.box('barricade', x, 46, 17)); H.crate(940); H.crate(1620, 2);
     if (H.swd) [700, 1400].forEach(H.sandbag);
     H.ledge(660, 50, 70, 'scaff'); H.ledge(1380, 52, 80, 'scaff');
     [880, 1370].forEach(x => H.prop('gas', x)); [1130].forEach(x => H.prop('jar', x));
     [470, 1040, 1600, 2120].forEach(x => H.host(x));
     sc.waves = [
-      [130, [['thug', 'R'], ['gunman', 'R', 40]]], [360, [['gunman', 'R'], ['gunman', 'R', 50], ['thug', 'R', 30]]], [640, [['seksak', 'R'], ['thrower', 'R', 60], ['thug', 'L']]],
-      [880, [['gunman', 'R'], ['thug', 'R', 24], ['thug', 'R', 48]]], [1120, [['seksak', 'R'], ['gunman', 'R', 50], ['thrower', 'R', 90]]],
-      [1380, [['thug', 'L'], ['thug', 'R'], ['gunman', 'R', 60], ['gunman', 'R', 90]]], [1640, [['seksak', 'R'], ['seksak', 'R', 40], ['thrower', 'R', 90]]],
-      [1880, [['gunman', 'R'], ['gunman', 'R', 40], ['thug', 'R', 30], ['thug', 'L']]],
+      [200, [['thug', 'R']]], [500, [['gunman', 'R'], ['thug', 'R', 40]]], [800, [['thug', 'R'], ['thug', 'R', 40], ['thrower', 'R', 80]], 1],
+      [1100, [['seksak', 'R']]], [1380, [['gunman', 'R'], ['gunman', 'R', 60], ['thug', 'L']], 1], [1650, [['thug', 'R']]],
+      [1850, [['seksak', 'R'], ['gunman', 'R', 40], ['thrower', 'R', 80], ['thug', 'L']], 1], [2060, [['gunman', 'R']]],
     ];
   },
 };
@@ -3058,7 +3073,7 @@ SCENES.S11 = {
     const SS = SPR.sheet;
     const cw = SS ? SS.crate.width - 2 : 18, ch = SS ? SS.crate.height - 2 : 16, cwd = SS ? Math.round(SS.cart.width * 0.8) : 32;
     const swd = SS && SS.sandbag ? Math.round(SS.sandbag.width * 0.8) : 0, sht = SS && SS.sandbag ? SS.sandbag.height - 4 : 0;
-    this.solids = []; this.props = []; this.hostages = []; this.waves = []; this.decor = [];
+    this.solids = []; this.props = []; this.hostages = []; this.waves = []; this.decor = []; this.spawnQ = []; this.spawnCd = 0; this.lock = null; this.goT = 0;
     this.lootTotal = 0; this.lootGot = 0; this.lootPts = 0; this.loot = {}; this.triggers = []; this.actors = []; this.frozen = false;
     const H = {
       swd,
@@ -3213,10 +3228,17 @@ SCENES.S11 = {
     if (alive.length) this.camMin = Math.max(this.camMin, clamp(target - 30, 0, this.camMax));
     this.cam = clamp(lerp(this.cam, target, Math.min(1, dt * 6)), this.camMin, this.camMax);
     // waves
-    while (this.waves.length && h.x >= this.waves[0][0]) {
-      const [, list] = this.waves.shift();
-      for (const [k, side, off = 0, lvl = 0] of list) { if (side === 'A') this.spawnAt(k, off, GROUND - lvl); else this.spawn(k, side === 'R' ? this.cam + W + 20 + off : this.cam - 20 - off); }
+    // waves are queued: at most MAX_ACTIVE alive, one new enemy every ~0.8s; a LOCK beat holds the screen until it is cleared
+    while (this.waves.length && h.x >= this.waves[0][0] && !this.lock) {
+      const [, list, lk] = this.waves.shift(); for (const q of list) this.spawnQ.push(q);
+      if (lk && !this.bossStarted) { this.lock = { t: 0 }; this.camMax = Math.max(this.camMin, Math.min(this.camMax, this.cam)); }
     }
+    this.spawnCd -= dt; this.goT = Math.max(0, this.goT - dt);
+    if (this.spawnQ.length && this.spawnCd <= 0 && this.enemies.filter(e => e.alive).length < MAX_ACTIVE) {
+      const [k, side, off = 0, lvl = 0] = this.spawnQ.shift(); this.spawnCd = 0.8;
+      if (side === 'A') this.spawnAt(k, off, GROUND - lvl); else this.spawn(k, side === 'R' ? this.cam + W + 20 + Math.min(off, 40) : this.cam - 20 - Math.min(off, 40));
+    }
+    if (this.lock) { this.lock.t += dt; if (!this.spawnQ.length && !this.enemies.some(e => e.alive) || this.lock.t > 45) { this.lock = null; if (!this.bossStarted) { this.camMax = WORLD_W - W; this.goT = 2.6; Snd.ok && Snd.ok(); } } }
     for (const e of this.enemies) e.update(dt, this);
     this.enemies = this.enemies.filter(e => (e.alive || e.deadT < 1.8) && e.x > this.cam - 120);
     this.boss.update(dt, this); this.updateRollers(dt);
@@ -3350,10 +3372,11 @@ SCENES.S11 = {
     drawRollers(this); this.drawActors();
     const ds = [...this.enemies, this.boss.active || this.boss.alive ? this.boss : null, ...this.heroes.slice().reverse()].filter(Boolean);
     for (const e of ds) e.draw();
+    if (this.boss.active && this.boss.alive) drawTelegraph(this.boss);
     this.drawProjectiles(SS);
     FX.draw();
     ctx.restore();
-    drawSideHUD(this); drawCameoHUD(this); drawWali(this); drawCameo(this);
+    drawSideHUD(this); drawCameoHUD(this); drawWali(this); drawCameo(this); drawGo(this);
   },
   drawProjectiles(SS) {
     for (const b of this.bullets) {
@@ -3994,7 +4017,7 @@ SCENES.MISSION_COMPLETE = {
 const NETC = { terra: '#C46B43', brown: '#5C4033', olive: '#6B705C', paper: '#F4EFE6', p2: '#b8a640', green: '#4dff7a' };
 const PEER_SRC = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
 const NET_FWD = new Set(['MAP', 'SQUAD', 'LOADING', 'S11', 'S16', 'MISSION_COMPLETE', 'RESULT', 'CREDITS']);
-const NET_SCALARS = ['t', 'camMin', 'camMax', 'shake', 'rescued', 'score', 'lootGot', 'lootPts', 'lootTotal', 'bossStarted', 'finished', 'frozen', 'road', 'speed', 'hurtT', 'order'];
+const NET_SCALARS = ['t', 'camMin', 'camMax', 'shake', 'rescued', 'score', 'lootGot', 'lootPts', 'lootTotal', 'goT', 'bossStarted', 'finished', 'frozen', 'road', 'speed', 'hurtT', 'order'];
 const NET_OBJS = ['bossUI', 'cameo', 'wali', 'loot', 'cab', 'truck'];
 const NET_PLAIN = ['bullets', 'enemyLobs', 'grenades', 'puddles', 'pickups', 'rollers', 'actors', 'markers', 'lobs'];
 const NET_MERGE = ['props', 'hostages'];
