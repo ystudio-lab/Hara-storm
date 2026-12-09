@@ -471,7 +471,7 @@ const SAVE_KEY = 'harastorm_save_v1';
 const Game = { mode: 'solo', hero: 0, hero2: 1, stageId: '1-1', loadout: [0, 0, 0, 0, 0, 0, 0], unlocked: ['1-1'], completed: [], result: null, waliUsed: false };
 function loadSave() {
   try { const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (d) { Game.unlocked = d.unlocked || ['1-1']; Game.completed = d.completed || []; if (Array.isArray(d.loadout) && d.loadout.length === 7) Game.loadout = d.loadout; if (d.hero >= 0 && d.hero < 7) Game.hero = d.hero; if (d.hero2 >= 0 && d.hero2 < 7) Game.hero2 = d.hero2; if (d.mode === 'coop') Game.mode = 'coop'; } } catch (_) { }
-  if (/unlock/.test(location.search)) STAGES.forEach(s => { if (s.play && !Game.unlocked.includes(s.id)) Game.unlocked.push(s.id); });
+  STAGES.forEach(s => { if (s.play && !Game.unlocked.includes(s.id)) Game.unlocked.push(s.id); });
 }
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(Net.mine ? { unlocked: Game.unlocked, completed: Game.completed, loadout: Net.mine.loadout, hero: Net.mine.hero, hero2: Net.mine.hero2, mode: Net.mine.mode } : { unlocked: Game.unlocked, completed: Game.completed, loadout: Game.loadout, hero: Game.hero, hero2: Game.hero2, mode: Game.mode })); } catch (_) { } }
 function unlockNextStage() { const nx = stageById(nextIdOf(Game.stageId)); if (nx && !Game.unlocked.includes(nx.id)) Game.unlocked.push(nx.id); const n = nextPlayable(Game.stageId); if (!n) { save(); return null; } if (!Game.unlocked.includes(n.id)) Game.unlocked.push(n.id); save(); return n; }
