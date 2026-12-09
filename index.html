@@ -2263,7 +2263,7 @@ function pxPoly(g, pts, col) { g.fillStyle = col; g.beginPath(); pts.forEach(([x
 const GY = 232;   // street line of the themed backdrops
 const THEME = {
   souk: { ground: '#a98a63', arena: '#4a2410' },
-  roof: { ground: '#8d8174', arena: '#25143a' },
+  roof: { ground: '#8d8174', arena: '#2a160f' },
   yard: { ground: '#5e5348', arena: '#2a1a10' },
   station: { ground: '#55565b', arena: '#10202e' },
 };
@@ -2282,26 +2282,26 @@ function buildTheme(id) {
       const x0 = i * 120, h = 150 + Math.floor(rr() * 30);
       R(n, x0, BH - h, 120, h, wall[i % 5]); R(n, x0, BH - h, 120, 4, '#f0dcb8'); R(n, x0 + 119, BH - h, 1, h, '#00000030');
       const wx = x0 + 12 + Math.floor(rr() * 30), wy = BH - h + 22;
-      R(n, wx, wy, 22, 30, '#5b3a22'); for (let k = 0; k < 22; k += 4) R(n, wx + k, wy, 1, 30, '#8a5e38'); for (let k = 0; k < 30; k += 4) R(n, wx, wy + k, 22, 1, '#8a5e38');
+      R(n, wx, wy, 22, 30, '#5C4033'); for (let k = 0; k < 22; k += 4) R(n, wx + k, wy, 1, 30, '#8a5e38'); for (let k = 0; k < 30; k += 4) R(n, wx, wy + k, 22, 1, '#8a5e38');
       const dx = x0 + 74, dh = 58; R(n, dx, BH - dh, 34, dh, '#3a2616'); dome(n, dx + 17, BH - dh, 17, '#3a2616'); R(n, dx + 4, BH - 26, 26, 3, '#a8742f');
-      for (let k = 0; k < 4; k++) R(n, dx + 6 + k * 6, BH - 34, 4, 8, ['#c0452b', '#d9a43a', '#3f7f6a', '#e8dcc0'][k]);
+      for (let k = 0; k < 4; k++) R(n, dx + 6 + k * 6, BH - 34, 4, 8, ['#C46B43', '#d9a43a', '#6B705C', '#e8dcc0'][k]);
       const ax = x0 + 52, ay = BH - 100, aw = 56;
-      for (let k = 0; k < aw; k += 7) pxPoly(n, [[ax + k, ay], [ax + k + 7, ay], [ax + k + 9, ay + 18], [ax + k - 2, ay + 18]], (k / 7) % 2 ? '#f2e8d0' : '#c0452b');
-      R(n, ax - 2, ay - 2, aw + 4, 3, '#5b3a22');
+      for (let k = 0; k < aw; k += 7) pxPoly(n, [[ax + k, ay], [ax + k + 7, ay], [ax + k + 9, ay + 18], [ax + k - 2, ay + 18]], (k / 7) % 2 ? '#F4EFE6' : '#C46B43');
+      R(n, ax - 2, ay - 2, aw + 4, 3, '#5C4033');
       const lx = x0 + 20 + Math.floor(rr() * 20), ly = BH - h + 70; R(n, lx + 2, BH - h + 54, 1, ly - (BH - h + 54), '#3a2616'); n.fillStyle = '#ffd67840'; n.beginPath(); n.arc(lx + 3, ly + 4, 11, 0, 7); n.fill(); R(n, lx, ly, 6, 9, '#c8962f'); R(n, lx + 1, ly + 1, 4, 6, '#ffe08a');
       if (i % 3 === 1) { R(n, x0 + 100, BH - h + 40, 16, 30, '#7a2f23'); R(n, x0 + 102, BH - h + 43, 12, 24, '#c9a24a'); R(n, x0 + 106, BH - h + 50, 4, 10, '#7a2f23'); }
     }
-    for (let x = 0; x < BW; x += 10) { const y = 12 + Math.sin(x / 960 * Math.PI * 8) * 7; pxPoly(n, [[x, y], [x + 8, y], [x + 4, y + 9]], ['#c0452b', '#3f7f6a', '#d9a43a', '#e8dcc0', '#4a6fa5'][(x / 10) % 5]); R(n, x, y - 1, 10, 1, '#3a2616'); }
+    for (let x = 0; x < BW; x += 10) { const y = 12 + Math.sin(x / 960 * Math.PI * 8) * 7; pxPoly(n, [[x, y], [x + 8, y], [x + 4, y + 9]], ['#C46B43', '#6B705C', '#d9a43a', '#e8dcc0', '#4a6fa5'][(x / 10) % 5]); R(n, x, y - 1, 10, 1, '#3a2616'); }
     R(g, 0, 0, 120, 40, TH.ground);
     for (let y = 0, row = 0; y < 40; y += 10, row++) for (let x = -(row % 2) * 10; x < 120; x += 20) { R(g, x, y, 19, 9, rr() < 0.5 ? '#b69770' : '#9d7f59'); R(g, x, y, 19, 1, '#c9ac82'); R(g, x, y + 8, 19, 1, '#6e5538'); }
   } else if (id === 'roof') {
-    grad(f, [[0, '#35285a'], [0.45, '#b4507a'], [0.8, '#f09a55'], [1, '#f7c17a']]);
+    grad(f, [[0, '#4a2f26'], [0.45, '#C46B43'], [0.8, '#e39a62'], [1, '#F4D9B0']]);
     f.fillStyle = '#ffd98a'; f.beginPath(); f.arc(700, 150, 34, 0, 7); f.fill(); f.fillStyle = '#ffd98a30'; f.beginPath(); f.arc(700, 150, 62, 0, 7); f.fill();
-    for (let x = 0; x < BW; x += 30) { const h = 40 + rr() * 90; R(f, x, BH - h, 30, h, '#5a3a66'); for (let k = 0; k < 6; k++) if (rr() < 0.35) R(f, x + 4 + (k % 3) * 8, BH - h + 8 + Math.floor(k / 3) * 14, 4, 6, '#ffd98a'); if (rr() < 0.3) dome(f, x + 15, BH - h, 12, '#6a4676'); if (rr() < 0.22) { R(f, x + 13, BH - h - 44, 4, 44, '#4a2f55'); R(f, x + 11, BH - h - 50, 8, 7, '#4a2f55'); } }
+    for (let x = 0; x < BW; x += 30) { const h = 40 + rr() * 90; R(f, x, BH - h, 30, h, '#6e4a3a'); for (let k = 0; k < 6; k++) if (rr() < 0.35) R(f, x + 4 + (k % 3) * 8, BH - h + 8 + Math.floor(k / 3) * 14, 4, 6, '#ffd98a'); if (rr() < 0.3) dome(f, x + 15, BH - h, 12, '#6a4676'); if (rr() < 0.22) { R(f, x + 13, BH - h - 44, 4, 44, '#4a2f55'); R(f, x + 11, BH - h - 50, 8, 7, '#4a2f55'); } }
     for (let i = 0; i < 8; i++) {
       const x0 = i * 120, h = 78 + Math.floor(rr() * 36);
-      R(n, x0, BH - h, 120, h, '#7a4358'); R(n, x0, BH - h, 120, 3, '#a05a6e'); R(n, x0, BH - h + 3, 120, 1, '#00000030');
-      for (let k = 0; k < 3; k++) { const wx = x0 + 10 + k * 36; R(n, wx, BH - h + 14, 14, 18, '#2a1a30'); if (rr() < 0.6) R(n, wx + 2, BH - h + 16, 10, 14, '#ffcf70'); }
+      R(n, x0, BH - h, 120, h, '#8a5a45'); R(n, x0, BH - h, 120, 3, '#b0785a'); R(n, x0, BH - h + 3, 120, 1, '#00000030');
+      for (let k = 0; k < 3; k++) { const wx = x0 + 10 + k * 36; R(n, wx, BH - h + 14, 14, 18, '#2a1a14'); if (rr() < 0.6) R(n, wx + 2, BH - h + 16, 10, 14, '#ffcf70'); }
       if (i % 2 === 0) { R(n, x0 + 84, BH - h - 22, 22, 22, '#6f5b55'); R(n, x0 + 84, BH - h - 22, 22, 3, '#9a8479'); R(n, x0 + 86, BH - h, 2, 6, '#4a3a36'); R(n, x0 + 102, BH - h, 2, 6, '#4a3a36'); }
       else { R(n, x0 + 70, BH - h - 20, 2, 20, '#3a2a30'); n.fillStyle = '#d8dbd4'; n.beginPath(); n.ellipse(x0 + 78, BH - h - 14, 9, 6, -0.6, 0, 7); n.fill(); R(n, x0 + 20, BH - h - 26, 1, 26, '#3a2a30'); R(n, x0 + 14, BH - h - 20, 13, 1, '#3a2a30'); }
       n.strokeStyle = '#2a1a1c'; n.lineWidth = 1; n.beginPath(); n.moveTo(x0 + 6, BH - h + 36); n.quadraticCurveTo(x0 + 40, BH - h + 46, x0 + 80, BH - h + 36); n.stroke();
@@ -2335,6 +2335,174 @@ function drawThemeBG(id, cam, sx) {
   const og = -(cam % 120); for (let x = Math.floor(og); x < W; x += 120) ctx.drawImage(T.gt, x + sx, GY);
 }
 
+// ================================================================ PER-STAGE ART — isolated stage configs, sheet slicing, parallax
+// Each stage owns its background, cover props, decor and boss art. Nothing is shared between stages 1 / 2 / 3.
+let currentStage = 1;
+const stageNum = id => parseInt(String(id || '1-1').split('-')[1], 10) || 1;
+const STAGE_SHEETS = {
+  2: {
+    img: optImg('stage2_souq_sheet.png'), band: [38, 60, 1268, 222], bandH: GY, scroll: 0.35,
+    props: { table: [151, 332, 209, 163], crates: [425, 352, 180, 136], lamp: [677, 345, 151, 139], gramo: [908, 334, 99, 159], cage: [1080, 335, 112, 161] },
+    boss: [[204, 546, 141, 191], [425, 551, 248, 185], [696, 559, 215, 178], [957, 572, 205, 165]], bossH: 66, bossAx: [0.5, 0.3, 0.33, 0.5],
+  },
+  3: {
+    img: optImg('stage3_rooftops_sheet.png'), band: [27, 56, 1290, 182], bandH: GY, scroll: 0.35,
+    props: { coop: [56, 292, 233, 180], tank: [344, 292, 182, 180], dish: [564, 301, 147, 165], par: [764, 309, 269, 162], blocks: [1084, 330, 208, 136] },
+    boss: [[109, 532, 212, 212], [420, 519, 156, 224], [680, 552, 212, 191], [1019, 552, 222, 191]], bossH: 70, bossAx: [0.5, 0.5, 0.45, 0.5],
+  },
+};
+function scaleBy(c, k) {   // progressive high-quality resize, blitted 1:1 (crisp) afterwards
+  const tw = Math.max(1, Math.round(c.width * k)), th = Math.max(1, Math.round(c.height * k)); let src = c, w = c.width, h = c.height;
+  while (w / 2 >= tw && h / 2 >= th) { const [n, g] = mk(Math.round(w / 2), Math.round(h / 2)); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, n.width, n.height); src = n; w = n.width; h = n.height; }
+  const [o, g] = mk(tw, th); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, tw, th); return o;
+}
+function keyBG(c, keepFrac) {   // cream sheet background -> transparent (flood from the border), drop stray specks, trim
+  const w = c.width, h = c.height, g = c.getContext('2d'), id = g.getImageData(0, 0, w, h), d = id.data, N = w * h, gone = new Uint8Array(N);
+  const dist0 = p => Math.abs(d[p * 4] - 245) + Math.abs(d[p * 4 + 1] - 239) + Math.abs(d[p * 4 + 2] - 230);
+  const st = []; for (let x = 0; x < w; x++) st.push(x, (h - 1) * w + x); for (let y = 0; y < h; y++) st.push(y * w, y * w + w - 1);
+  while (st.length) { const p = st.pop(); if (gone[p] || dist0(p) > 40) continue; gone[p] = 1; const x = p % w, y = (p / w) | 0; if (x > 0) st.push(p - 1); if (x < w - 1) st.push(p + 1); if (y > 0) st.push(p - w); if (y < h - 1) st.push(p + w); }
+  for (let pass = 0; pass < 2; pass++) {   // shave the light anti-alias halo
+    const kill = []; for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const p = y * w + x; if (!gone[p] && dist0(p) < 120 && (gone[p - 1] || gone[p + 1] || gone[p - w] || gone[p + w])) kill.push(p); }
+    for (const p of kill) gone[p] = 1;
+  }
+  const lab = new Int32Array(N), sizes = [0]; let n = 0;
+  for (let s0 = 0; s0 < N; s0++) {
+    if (gone[s0] || lab[s0]) continue; n++; let cnt = 0; const q = [s0]; lab[s0] = n;
+    while (q.length) { const p = q.pop(); cnt++; const x = p % w, y = (p / w) | 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const pp = yy * w + xx; if (!gone[pp] && !lab[pp]) { lab[pp] = n; q.push(pp); } } }
+    sizes.push(cnt);
+  }
+  const mx = Math.max(...sizes); let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let p = 0; p < N; p++) {
+    const keep = !gone[p] && sizes[lab[p]] >= mx * keepFrac;
+    d[p * 4 + 3] = keep ? 255 : 0;
+    if (keep) { const x = p % w, y = (p / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  g.putImageData(id, 0, 0);
+  const [o, og] = mk(x1 - x0 + 1, y1 - y0 + 1); og.drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height); return o;
+}
+function stageArt(n) {
+  const S = STAGE_SHEETS[n]; if (!S || !S.img.ok) return null; if (S.art) return S.art;
+  try {
+    const im = S.img, crop = (r, pad = 0) => { const [c, g] = mk(r[2] + pad * 2, r[3] + pad * 2); g.imageSmoothingEnabled = false; g.fillStyle = 'rgb(245,239,230)'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, r[0] - pad, r[1] - pad, c.width, c.height, 0, 0, c.width, c.height); return c; };
+    const A = { src: {}, cache: {}, scroll: S.scroll };
+    const bc = crop(S.band), bs = scaleBy(bc, S.bandH / bc.height), [bt, bg] = mk(bs.width * 2, bs.height);   // mirrored pair -> seamless loop
+    bg.drawImage(bs, 0, 0); bg.save(); bg.translate(bs.width * 2, 0); bg.scale(-1, 1); bg.drawImage(bs, 0, 0); bg.restore(); A.bandTile = bt;
+    for (const [k, r] of Object.entries(S.props)) A.src[k] = keyBG(crop(r, 3), 0.02);
+    const bossSrc = S.boss.map(r => keyBG(crop(r, 3), 0.2)), bk = S.bossH / bossSrc[0].height;
+    A.bossFrames = bossSrc.map(f => scaleBy(f, bk)); A.bossAx = S.bossAx;
+    A.get = (k, hh) => { hh = Math.max(4, Math.round(hh)); const id = k + hh; return A.cache[id] || (A.cache[id] = scaleBy(A.src[k], hh / A.src[k].height)); };
+    A.par = k => { const id = 'par' + Math.round(k * 100); return A.cache[id] || (A.cache[id] = scaleBy(A.src.par, k)); };
+    return S.art = A;
+  } catch (e) { console.warn('stage art failed (procedural fallback):', n, e); S.img.ok = false; return null; }
+}
+const drawSpr = (c, cx, bottom) => ctx.drawImage(c, Math.round(cx - c.width / 2), Math.round(bottom - c.height));
+function drawBossArt(b, stage, pose, a) {
+  const art = stageArt(stage); if (!art) return false;
+  const fr = art.bossFrames[pose], f = b.facing >= 0 ? 1 : -1, ax = art.bossAx[pose], bob = pose === 0 && b.moving ? Math.round(Math.sin(b.anim * 10)) : 0;
+  ctx.save(); ctx.globalAlpha = a;
+  if (b.flash > 0) ctx.filter = 'brightness(3)'; else if (b.state === 'windup' || b.bs === 'throw' || b.bs === 'rain' || b.bs === 'slam' || b.bs === 'barrels') ctx.filter = 'brightness(1.12)';
+  ctx.translate(Math.round(b.x), Math.round(b.y) + 1 + bob); ctx.scale(f, 1);
+  ctx.drawImage(fr, Math.round(-fr.width * ax), -fr.height); ctx.restore();
+  if (b.alive && !b.active) txt(b.nameAr, b.x, b.y - fr.height - 6, { size: 10, align: 'center', color: '#ff8059', bold: true });
+  return true;
+}
+
+// ---- stage 1 : historic alley (bg_vehicles sheet) — original look, untouched
+function bgStage1(sx, cam) {
+  const BG = SPR.bgv;
+  if (BG && BG.alleySide) {
+    const bw = BG.alleySide.width, off = -((cam * 0.8) % bw);
+    for (let x = Math.floor(off); x < W; x += bw) ctx.drawImage(BG.alleySide, x + sx, 0);
+    R(ctx, 0, BG.alleySide.height - 2, W, H, BG.streetCol);
+    const sw = BG.alleyStreetSide.width, so = -(cam % sw);
+    for (let y = BG.alleySide.height - 2; y < H; y += BG.alleyStreetSide.height) for (let x = Math.floor(so); x < W; x += sw) ctx.drawImage(BG.alleyStreetSide, x + sx + ((y / 7) % 2) * 23, y);
+  } else {
+    const g = ctx.createLinearGradient(0, 0, 0, 200); g.addColorStop(0, '#f2b373'); g.addColorStop(1, '#f7c98c'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    drawSkyline(-((cam * 0.5) % 60), 232, '#9e7a57', 11); R(ctx, 0, 232, W, H, '#615649');
+  }
+}
+// ---- stages 2 / 3 : panoramic band (parallax 0.35) + light foreground layer (0.8) + street (1.0); procedural theme as fallback
+function fgSouq(cam) {   // bunting strings in the terracotta / cream / olive palette
+  const o = -((cam * 0.8) % 240), cols = ['#C46B43', '#F4EFE6', '#6B705C', '#5C4033'];
+  for (let i = -1; i < 4; i++) for (let k = 0; k < 12; k++) { const x = Math.round(i * 240 + o + k * 20), y = Math.round(8 + Math.sin(k / 12 * Math.PI) * 9); if (k === 0) continue; R(ctx, x, y - 1, 21, 1, '#5C4033'); pxPoly(ctx, [[x + 4, y], [x + 14, y], [x + 9, y + 9]], cols[(k + i) & 3]); }
+}
+function fgRoof(cam) {   // clothesline with washing
+  const o = -((cam * 0.8) % 300), cols = ['#C46B43', '#F4EFE6', '#6B705C', '#5C4033'];
+  for (let i = -1; i < 3; i++) { const x0 = Math.round(i * 300 + o); R(ctx, x0, 20, 2, 54, '#5C4033'); R(ctx, x0 + 300, 20, 2, 54, '#5C4033'); for (let x = 0; x < 300; x += 2) R(ctx, x0 + x, 22 + Math.round(Math.sin(x / 300 * Math.PI) * 6), 2, 1, '#3a2a22'); for (let k = 0; k < 5; k++) { const x = x0 + 30 + k * 50, y = 24 + Math.round(Math.sin((30 + k * 50) / 300 * Math.PI) * 6); R(ctx, x, y, 12, 17 - (k & 1) * 4, cols[(k + i + 8) & 3]); R(ctx, x, y, 12, 1, 'rgba(0,0,0,0.25)'); } }
+}
+function bgSheetStage(sx, cam) {
+  const cfg = STAGE_CONFIGS[currentStage], art = stageArt(currentStage);
+  if (!art) return drawThemeBG(cfg.theme, cam, sx);
+  const T = themeFor(cfg.theme), TH = THEME[cfg.theme], bw = art.bandTile.width, off = -Math.floor((cam * art.scroll) % bw);
+  for (let x = off; x < W; x += bw) ctx.drawImage(art.bandTile, x + sx, GY - art.bandTile.height);
+  cfg.fg(cam);
+  R(ctx, 0, GY, W, H - GY, TH.ground); const og = -(cam % 120); for (let x = Math.floor(og); x < W; x += 120) ctx.drawImage(T.gt, x + sx, GY);
+  R(ctx, 0, GY, W, 3, 'rgba(60,40,28,0.35)');
+}
+function bgTheme(sx, cam) { drawThemeBG(STAGE_CONFIGS[currentStage].theme, cam, sx); }
+
+// ---- decor (non-solid, drawn behind the action)
+function decorFallback(d) {
+  if (d.kind === 'lamp') { R(ctx, d.x - 1, GROUND - 52, 2, 52, '#5C4033'); R(ctx, d.x - 18, GROUND - 52, 36, 2, '#5C4033'); for (const k of [-16, -6, 6, 16]) { R(ctx, d.x + k, GROUND - 50, 1, 6, '#5C4033'); R(ctx, d.x + k - 2, GROUND - 44, 5, 8, '#d9a43a'); R(ctx, d.x + k - 1, GROUND - 43, 3, 5, '#ffe08a'); } }
+  else if (d.kind === 'cage') { R(ctx, d.x - 1, d.y, 2, 4, '#5C4033'); ctx.strokeStyle = '#5C4033'; ctx.strokeRect(d.x - 6.5, d.y + 4.5, 12, 15); for (let k = -4; k <= 4; k += 3) R(ctx, d.x + k, d.y + 5, 1, 14, '#8a8f94'); }
+  else if (d.kind === 'tank') { R(ctx, d.x - 14, GROUND - 14, 3, 14, '#5C4033'); R(ctx, d.x + 11, GROUND - 14, 3, 14, '#5C4033'); R(ctx, d.x - 17, GROUND - 40, 34, 27, '#17110d'); R(ctx, d.x - 16, GROUND - 39, 32, 25, '#8a8f94'); R(ctx, d.x - 16, GROUND - 39, 32, 3, '#b4babf'); for (let k = -8; k < 16; k += 8) R(ctx, d.x + k, GROUND - 39, 1, 25, '#5f656a'); }
+}
+const DECOR_H = { lamp: ['lamp', 62], tank: ['tank', 54] };
+function renderStageProps(g, cam, sc) {   // per-stage decor layer
+  const cfg = STAGE_CONFIGS[currentStage]; if (!cfg || !cfg.decor || !sc.decor) return;
+  const art = stageArt(currentStage);
+  for (const d of sc.decor) {
+    if (d.x < cam - 90 || d.x > cam + W + 90) continue;
+    if (!cfg.decor.includes(d.kind) || !art) { decorFallback(d); continue; }
+    if (d.kind === 'cage') { const sp = art.get('cage', 30); R(ctx, d.x - 1, d.y, 2, 5, '#5C4033'); ctx.drawImage(sp, Math.round(d.x - sp.width / 2), Math.round(d.y + 4)); }
+    else { shadowOval(d.x, GROUND, 14, 2); const sp = art.get(DECOR_H[d.kind][0], DECOR_H[d.kind][1]); drawSpr(sp, d.x, GROUND + 1); }
+  }
+}
+// ---- stage-owned solids (cover). Returns false → generic procedural drawing
+function crateFallback(s, a, b, c) { const x = Math.round(s.x), y = Math.round(s.y), w = s.w, h = s.h; R(ctx, x, y, w, h, '#17110d'); R(ctx, x + 1, y + 1, w - 2, h - 2, a); for (let k = 5; k < h - 2; k += 6) R(ctx, x + 1, y + k, w - 2, 1, b); R(ctx, x + 1, y + 1, w - 2, 2, c); R(ctx, x + 1, y + 1, 3, h - 2, b); R(ctx, x + w - 4, y + 1, 3, h - 2, b); }
+function solidSouq(s) {
+  const art = stageArt(2), bot = s.y + s.h;
+  if (s.kind === 'crate') { if (!art) { crateFallback(s, '#8a5a32', '#5C4033', '#a8743f'); return true; } shadowOval(s.cx, bot, s.w / 2, 2); drawSpr(art.get('crates', s.h), s.cx, bot + 1); return true; }
+  if (!art) return false;
+  if (s.kind === 'stall') { shadowOval(s.cx, bot, s.w / 2, 2); drawSpr(art.get('table', 36), s.cx, bot + 1); return true; }
+  if (s.kind === 'gramo') { shadowOval(s.cx, bot, 14, 2); drawSpr(art.get('gramo', 46), s.cx, bot + 1); return true; }
+  return false;
+}
+function solidRoof(s) {
+  const art = stageArt(3), bot = s.y + s.h, tt = performance.now() / 1000;
+  if (s.kind === 'crate') { if (!art) { crateFallback(s, '#9b8f80', '#6f655a', '#bcb09f'); return true; } shadowOval(s.cx, bot, s.w / 2, 2); drawSpr(art.get('blocks', s.h), s.cx, bot + 1); return true; }
+  if (!art) return false;
+  const SF = 0.37;   // standing surface sits ~37% down the parapet sprite
+  if (s.kind === 'roof') {
+    const PH = art.src.par.height, PW = art.src.par.width, k = Math.max(s.h / (PH * (1 - SF)), (s.w + 6) / PW), P = art.par(k), sw = Math.min(P.width, s.w + 6), sy = Math.round(s.y - SF * P.height);
+    shadowOval(s.x + s.w / 2, bot, s.w / 2 + 4, 2); ctx.drawImage(P, 0, 0, sw, P.height, Math.round(s.x - 3), sy, sw, P.height); return true;
+  }
+  if (s.kind === 'coop') {
+    const sp = art.get('coop', 40); shadowOval(s.cx, bot, s.w / 2, 2); drawSpr(sp, s.cx, bot + 1);
+    if (s.burst) { const k = clamp(tt - s.burstAt, 0, 1.8); for (let i = 0; i < 6; i++) { const px = s.cx + (i - 2.5) * 9 * (1 + k * 1.4), py = s.y - k * (26 + i * 8) + Math.sin(k * 14 + i) * 3; if (py > -20 && k < 1.7) { R(ctx, px, py, 6, 3, '#a9aeb5'); R(ctx, px - 2, py - 2 + Math.sin(tt * 30 + i) * 2, 4, 2, '#d0d4da'); } } }
+    return true;
+  }
+  if (s.kind === 'dish') { shadowOval(s.cx, bot, 12, 2); drawSpr(art.get('dish', 42), s.cx, bot + 1); return true; }
+  if (s.kind === 'ledge' && s.style === 'roof') {   // arena platform: parapet cap, scaffold posts and a visible ladder down to the street
+    const PH = art.src.par.height, k = (s.w + 6) / art.src.par.width, P = art.par(k), sy = Math.round(s.y - SF * P.height), capH = Math.round(P.height * 0.5), x = Math.round(s.x), y = Math.round(s.y), under = y + Math.round(P.height * (0.5 - SF));
+    for (const px of [x + 5, x + s.w - 9]) { R(ctx, px, under, 4, GROUND - under, '#3a2a22'); R(ctx, px + 1, under, 2, GROUND - under, '#5C4033'); }
+    for (let yy = under + 14; yy < GROUND - 6; yy += 22) { R(ctx, x + 9, yy, s.w - 18, 2, '#5C4033'); }
+    ctx.drawImage(P, 0, 0, P.width, capH, x - 3, sy, P.width, capH);
+    const lx = x + Math.round(s.w / 2) - 5; R(ctx, lx, y + 8, 2, GROUND - y - 8, '#7b5232'); R(ctx, lx + 10, y + 8, 2, GROUND - y - 8, '#7b5232'); for (let yy = y + 14; yy < GROUND - 2; yy += 7) R(ctx, lx + 2, yy, 8, 2, '#a07448');
+    return true;
+  }
+  return false;
+}
+const STAGE_CONFIGS = {
+  1: { id: '1-1', name: 'مدخل الحارة', theme: null, bg: bgStage1 },
+  2: { id: '1-2', name: 'سوق الجمعة', theme: 'souk', bg: bgSheetStage, fg: fgSouq, decor: ['lamp', 'cage'], solid: solidSouq, crate: { h1: 26, h2: 38, aspect: 1.32 }, boss: 'shahin' },
+  3: { id: '1-3', name: 'سطوح السيدة', theme: 'roof', bg: bgSheetStage, fg: fgRoof, decor: ['tank'], solid: solidRoof, crate: { h1: 24, h2: 36, aspect: 1.53 }, boss: 'winch' },
+  4: { id: '1-4', name: 'ورشة السبتية', theme: 'yard', bg: bgTheme },
+  5: { id: '1-5', name: 'موقف الميكروباص', theme: 'station', bg: bgTheme },
+};
+function renderStageBackground(g, cam, sx = 0) { (STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]).bg(sx, cam); }
+function drawStageSolid(s) { const c = STAGE_CONFIGS[currentStage]; return !!(c && c.solid && c.solid(s)); }
+
 // ---- extra solids (market stalls, gramophones, rooftop blocks, coops, dishes, scrap, barricades, microbuses)
 const BUS_COLS = [['#e6e2d6', '#c0452b'], ['#d8b94a', '#2a2a2a'], ['#cfd8e0', '#2f5d8c']];
 function drawBus(cx, gy, f, o = {}) {
@@ -2356,11 +2524,12 @@ function drawBus(cx, gy, f, o = {}) {
   if (!o.armor) txt('ميكروباص', cx, y0 + 12, { size: 6, align: 'center', color: '#2a1a10', shadow: false, maxW: 40 });
 }
 function drawSolidX(s, TH) {
+  if (drawStageSolid(s)) return true;
   const x = Math.round(s.x), y = Math.round(s.y), w = s.w, h = s.h, tt = performance.now() / 1000;
   switch (s.kind) {
     case 'ledge':
       if (!s.style) return false;
-      if (s.style === 'awn') { R(ctx, x, y + 2, w, 3, '#5b3a22'); for (let k = 0; k < w; k += 6) R(ctx, x + k, y - 2, 6, 5, (k / 6) % 2 ? '#f2e8d0' : '#c0452b'); R(ctx, x + 3, y + 5, 2, 10, '#5b3a22'); R(ctx, x + w - 5, y + 5, 2, 10, '#5b3a22'); }
+      if (s.style === 'awn') { R(ctx, x, y + 2, w, 3, '#5C4033'); for (let k = 0; k < w; k += 6) R(ctx, x + k, y - 2, 6, 5, (k / 6) % 2 ? '#F4EFE6' : '#C46B43'); R(ctx, x + 3, y + 5, 2, 10, '#5C4033'); R(ctx, x + w - 5, y + 5, 2, 10, '#5C4033'); }
       else if (s.style === 'roof') { R(ctx, x, y, w, 7, '#8d8174'); R(ctx, x, y, w, 2, '#bcb09f'); R(ctx, x, y + 7, w, 2, '#4a4038'); for (let k = 6; k < w; k += 18) R(ctx, x + k, y + 9, 3, 8, '#5a4a3c'); R(ctx, x, y - 6, 3, 6, '#6f655a'); R(ctx, x + w - 3, y - 6, 3, 6, '#6f655a'); }
       else { R(ctx, x, y, w, 4, '#8a8f94'); R(ctx, x, y, w, 1, '#c9cdd0'); ctx.strokeStyle = '#5f6368'; ctx.beginPath(); for (let k = 0; k < w; k += 12) { ctx.moveTo(x + k, y + 4); ctx.lineTo(x + k + 12, y + 14); } ctx.stroke(); R(ctx, x + 2, y + 4, 2, 16, '#5f6368'); R(ctx, x + w - 4, y + 4, 2, 16, '#5f6368'); }
       return true;
@@ -2523,6 +2692,7 @@ class Shahin extends BossBase {
   }
   draw() {
     const a = this.fade(); if (a <= 0) return;
+    if (drawBossArt(this, 2, !this.alive ? 3 : this.bs === 'barrels' ? 2 : (this.state === 'windup' || this.state === 'recover' || this.bs === 'slam') ? 1 : 0, a)) return;
     shadowOval(this.x, this.y, 18, 4); ctx.save(); ctx.globalAlpha = a;
     if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (this.state === 'windup' || this.bs === 'barrels' || this.bs === 'slam') ctx.filter = 'brightness(1.25) sepia(0.45)';
     if (!this.alive) { ctx.translate(this.x, this.y); ctx.rotate(Math.min(1.35, this.deadT * 2.2) * -this.facing); ctx.translate(-this.x, -this.y); }
@@ -2584,6 +2754,7 @@ class Winch extends BossBase {
   }
   draw() {
     const a = this.fade(); if (a <= 0) return;
+    if (drawBossArt(this, 3, !this.alive ? 3 : this.bs === 'throw' ? (this.bt < 0.6 ? 1 : 2) : (this.bs === 'rain' || this.state === 'windup') ? 1 : 0, a)) return;
     shadowOval(this.x, this.y, 15, 3); ctx.save(); ctx.globalAlpha = a;
     if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (this.bs === 'throw' || this.bs === 'rain' || this.state === 'windup') ctx.filter = 'brightness(1.25) sepia(0.4)';
     if (!this.alive) { ctx.translate(this.x, this.y); ctx.rotate(Math.min(1.35, this.deadT * 2.2) * -this.facing); ctx.translate(-this.x, -this.y); }
@@ -2802,9 +2973,10 @@ SIDE_CFG['1-2'] = {
   theme: 'souk', title: '1-2  سوق الجمعة  —  MISSION START!', bossName: 'المعلم شاهين', boss: () => new Shahin(2600),
   layout(sc, H) {
     [300, 1020, 1700].forEach(x => H.crate(x)); [640, 1480].forEach(x => H.crate(x, 2));
-    [420, 900, 1330, 1850].forEach(x => H.box('stall', x, 46, 26)); [560, 1180, 2000].forEach(x => H.box('gramo', x, 28, 26));
-    [760, 1590].forEach(H.cart);
+    [420, 900, 1330, 1850, 760, 1590].forEach(x => H.box('stall', x, 46, 22)); [560, 1180, 2000].forEach(x => H.box('gramo', x, 28, 18));
+    [190, 830, 1250, 1950, 2400].forEach(x => H.decor('lamp', x));
     H.ledge(470, 50, 80, 'awn'); H.ledge(1110, 54, 90, 'awn'); H.ledge(1340, 48, 70, 'awn'); H.ledge(1750, 52, 86, 'awn');
+    H.decor('cage', 510, GROUND - 50 + 6); H.decor('cage', 1155, GROUND - 54 + 6); H.decor('cage', 1793, GROUND - 52 + 6);
     [700, 1520, 2060].forEach(x => H.prop('gas', x)); [1000, 1880].forEach(x => H.prop('jar', x)); [1160, 2000].forEach(x => H.prop('laundry', x));
     [430, 960, 1560, 2090].forEach(x => H.host(x));
     sc.waves = [
@@ -2819,9 +2991,9 @@ SIDE_CFG['1-3'] = {
   theme: 'roof', title: '1-3  سطوح السيدة  —  MISSION START!', bossName: 'الونش', boss: () => new Winch(2515),
   layout(sc, H) {
     H.block(330, 80, 34); H.block(600, 100, 48); H.block(610, 56, 48, 48);
-    H.box('coop', 900, 36, 30); H.box('dish', 1030, 18, 26); H.block(1180, 110, 40); H.box('coop', 1190, 36, 30, 40);
-    H.block(1500, 90, 48); H.block(1510, 52, 48, 48); H.box('dish', 1700, 18, 26); H.box('coop', 1840, 36, 30); H.box('dish', 1990, 18, 26);
-    H.crate(460); H.crate(1350, 2); H.crate(2040); H.box('dish', 640, 18, 26, 96);
+    H.box('coop', 900, 44, 31); H.box('dish', 1030, 24, 18); H.block(1180, 110, 40); H.box('coop', 1190, 44, 31, 40);
+    H.block(1500, 90, 48); H.block(1510, 52, 48, 48); H.box('dish', 1700, 24, 18); H.box('coop', 1840, 44, 31); H.box('dish', 1990, 24, 18);
+    H.crate(460); H.crate(1350, 2); H.crate(2040); H.box('dish', 640, 24, 18, 96); [200, 800, 1590, 2130].forEach(x => H.decor('tank', x));
     H.ledge(2290, 48, 72, 'roof'); H.ledge(2340, 96, 90, 'roof'); H.ledge(2570, 48, 72, 'roof'); H.ledge(2470, 96, 90, 'roof');
     sc.boss.ledges = [{ x1: 2340, x2: 2430 }, { x1: 2470, x2: 2560 }];
     [760, 1300, 1760].forEach(x => H.prop('gas', x)); [1000, 1620].forEach(x => H.prop('jar', x));
@@ -2872,7 +3044,7 @@ SIDE_CFG['1-5'] = {
 SCENES.S11 = {
   gameplay: true, side: true,
   enter() {
-    const C = SIDE_CFG[Game.stageId] || SIDE_CFG['1-1']; this.cfg = C; this.theme = C.theme;
+    const C = SIDE_CFG[Game.stageId] || SIDE_CFG['1-1']; this.cfg = C; this.theme = C.theme; currentStage = stageNum(Game.stageId); stageArt(currentStage);
     FX.reset(); this.lobs = []; this.timers = []; this.markers = []; this.bullets = []; this.enemyLobs = []; this.grenades = []; this.puddles = []; this.pickups = []; this.rollers = [];
     this.t = 0; this.cam = 0; this.camMin = 0; this.camMax = WORLD_W - W; this.finished = false; this.shake = 0; this.rescued = 0; this.score = 0; this.order = 'follow';
     this.heroes = [new SideHero(Game.hero, Game.loadout[Game.hero], 1)];
@@ -2886,20 +3058,21 @@ SCENES.S11 = {
     const SS = SPR.sheet;
     const cw = SS ? SS.crate.width - 2 : 18, ch = SS ? SS.crate.height - 2 : 16, cwd = SS ? Math.round(SS.cart.width * 0.8) : 32;
     const swd = SS && SS.sandbag ? Math.round(SS.sandbag.width * 0.8) : 0, sht = SS && SS.sandbag ? SS.sandbag.height - 4 : 0;
-    this.solids = []; this.props = []; this.hostages = []; this.waves = [];
+    this.solids = []; this.props = []; this.hostages = []; this.waves = []; this.decor = [];
     this.lootTotal = 0; this.lootGot = 0; this.lootPts = 0; this.loot = {}; this.triggers = []; this.actors = []; this.frozen = false;
     const H = {
       swd,
       lcrate: (x, type) => { this.lootTotal++; this.props.push({ kind: 'lcrate', x, loot: type, used: false, hits: 0 }); },
       thief: (x, type) => { this.lootTotal++; this.triggers.push({ k: 'thief', x, loot: type }); },
       pigeon: x => this.triggers.push({ k: 'pigeon', x }),
-      crate: (x, stack = 1) => { for (let i = 0; i < stack; i++) this.solids.push({ kind: 'crate', x: x - cw / 2, y: GROUND - ch * (i + 1), w: cw, h: ch, cx: x, solid: true }); },
+      crate: (x, stack = 1) => { const cd = (STAGE_CONFIGS[currentStage] || {}).crate; if (cd) { const hh = stack > 1 ? cd.h2 : cd.h1, ww = Math.round(hh * cd.aspect); this.solids.push({ kind: 'crate', x: x - ww / 2, y: GROUND - hh, w: ww, h: hh, cx: x, solid: true }); return; } for (let i = 0; i < stack; i++) this.solids.push({ kind: 'crate', x: x - cw / 2, y: GROUND - ch * (i + 1), w: cw, h: ch, cx: x, solid: true }); },
       cart: x => this.solids.push({ kind: 'cart', x: x - cwd / 2, y: GROUND - 22, w: cwd, h: 22, cx: x, solid: true }),
       sandbag: x => { if (swd) this.solids.push({ kind: 'sandbag', x: x - swd / 2, y: GROUND - sht, w: swd, h: sht, cx: x, solid: true }); },
       ledge: (x, y, w, style) => this.solids.push({ kind: 'ledge', x, y: GROUND - y, w, h: 6, oneWay: true, style }),
       box: (kind, x, w, h, base = 0, extra) => this.solids.push(Object.assign({ kind, x: x - w / 2, y: GROUND - base - h, w, h, cx: x, base, solid: true }, extra)),
       block: (x, w, h, base = 0) => H.box('roof', x, w, h, base),
       prop: (kind, x) => this.props.push({ kind, x, used: false, hits: 0 }),
+      decor: (kind, x, y = 0) => this.decor.push({ kind, x, y }),
       host: (x, base = 0) => this.hostages.push({ x, y: GROUND - base, state: 'tied', t: 0, drop: PICKUP_ORDER[this.hostages.length % PICKUP_ORDER.length] }),
     };
     C.layout(this, H);
@@ -3142,24 +3315,13 @@ SCENES.S11 = {
   draw() {
     const sx = this.shake ? Math.round(rnd(-this.shake, this.shake)) : 0;
     const BG = SPR.bgv;
-    // background — parallax alley (buildings) + street
-    if (this.theme) drawThemeBG(this.theme, this.cam, sx);
-    else if (BG && BG.alleySide) {
-      const bw = BG.alleySide.width, off = -((this.cam * 0.8) % bw);
-      for (let x = Math.floor(off); x < W; x += bw) ctx.drawImage(BG.alleySide, x + sx, 0);
-      R(ctx, 0, BG.alleySide.height - 2, W, H, BG.streetCol);
-      const sw = BG.alleyStreetSide.width, so = -(this.cam % sw);
-      for (let y = BG.alleySide.height - 2; y < H; y += BG.alleyStreetSide.height) for (let x = Math.floor(so); x < W; x += sw) ctx.drawImage(BG.alleyStreetSide, x + sx + ((y / 7) % 2) * 23, y);
-    } else {
-      const g = ctx.createLinearGradient(0, 0, 0, 200); g.addColorStop(0, '#f2b373'); g.addColorStop(1, '#f7c98c'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      drawSkyline(-((this.cam * 0.5) % 60), 232, '#9e7a57', 11);
-      R(ctx, 0, 232, W, H, '#615649');
-    }
+    renderStageBackground(ctx, this.cam, sx);   // per-stage isolated backdrop + parallax
     ctx.save(); ctx.translate(-Math.round(this.cam) + sx, 0);
     if (this.bossStarted || this.cam > ARENA_L - W) { ctx.globalAlpha = 0.18; R(ctx, ARENA_L, 0, WORLD_W - ARENA_L, H, this.theme ? THEME[this.theme].arena : '#3d1f14'); ctx.globalAlpha = 1; }
     for (const p of this.puddles) { ctx.globalAlpha = Math.min(1, p.t) * 0.6; ctx.fillStyle = '#8cbe40'; ctx.beginPath(); ctx.ellipse(p.x, GROUND + 2, 34, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
     for (const m of this.markers) ringPath(m.x, m.y, m.r, Math.floor(m.t * 10) % 2 ? '#66e6ff' : '#ffffff');
     if (this.bossStarted) { R(ctx, ARENA_L - 6, 120, 12, GROUND - 120, '#73777f'); for (let y = 124; y < GROUND; y += 6) R(ctx, ARENA_L - 6, y, 12, 1, '#565a61'); }
+    renderStageProps(ctx, this.cam, this);
     const SS = SPR.sheet;
     const TH = this.theme ? THEME[this.theme] : null; if (TH && !TH.block) Object.assign(TH, { block: { souk: '#b48a5a', roof: '#9b8f80', yard: '#7a6652', station: '#8a8f94' }[this.theme], blockHi: { souk: '#d2a870', roof: '#bcb09f', yard: '#9a846a', station: '#b4babf' }[this.theme] });
     for (const s of this.solids) {
@@ -3490,7 +3652,7 @@ function dt1() { return 0.2; }
 
 SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
   enter() {
-    this.cfg = null; this.theme = null;
+    this.cfg = null; this.theme = null; currentStage = 6;
     FX.reset(); this.lobs = []; this.timers = []; this.markers = []; this.bullets = []; this.enemyLobs = []; this.grenades = []; this.puddles = []; this.pickups = []; this.rollers = [];
     this.t = 0; this.cam = 0; this.camMin = 0; this.camMax = 0; this.finished = false; this.shake = 0; this.rescued = 0; this.score = 0; this.order = 'follow'; this.road = 0; this.speed = 300; this.hurtT = 0;
     this.floorY = TRK.floor; this.lobFloor = TRK.floor; this.cab = { x: TRK.cabX, y: TRK.cabY, w: 46, h: 26 };
@@ -4393,7 +4555,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.HS = { Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
+window.HS = { Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
 })();
 </script>
 </body>
