@@ -2634,8 +2634,8 @@ function bgAlleyOld(sx, cam) {
   R(ctx, 0, GY, W, 2, 'rgba(60,40,28,0.35)');
 }
 // ---- STAGE 1-1 BACKGROUND: three generated 16:9 segments (A entrance -> B archway -> C open square), chained left to right.
-// Each segment is scaled by ONE factor to 480x270 (aspect 16:9 kept), stitched with a 64px crossfade, scrolled with parallax; a continuous cobblestone strip (cut from the same art) carries the 1:1 street.
-const AL_BG = ['stage1_bg_a.jpg', 'stage1_bg_b.jpg', 'stage1_bg_c.jpg'].map(optImg), AL_OV = 64, AL_SKYH = 200;
+// Each segment is scaled by ONE factor to 480x270 (aspect 16:9 kept), stitched with a 180px feathered alpha crossfade, tone-matched on load, scrolled with parallax; a continuous cobblestone strip (cut from the same art) carries the 1:1 street.
+const AL_BG = ['stage1_bg_a.jpg', 'stage1_bg_b.jpg', 'stage1_bg_c.jpg'].map(optImg), AL_OV = 180, AL_SKYH = 200;
 let _alleyBG;
 function skyMaskOf(seg) {   // sky = the greenish-grey region connected to the top edge (buildings are warmer); eroded 1px so cloud overlays never touch rooftops
   const w = seg.width, h = seg.height, d = seg.getContext('2d').getImageData(0, 0, w, h).data, N = w * h, cand = new Uint8Array(N), m = new Uint8Array(N), st = [];
@@ -2656,10 +2656,30 @@ function stitchSegs(segs, ow) {   // left -> right, each next segment fades in o
   }
   return c;
 }
+function normalizeSegs(segs) {   // match sky tone (top band) and body tone (rest) of every segment to the common mean, so no brightness step survives the crossfade
+  const st = segs.map(s => {
+    const w = s.width, h = s.height, d = s.getContext('2d').getImageData(0, 0, w, h).data, cut = Math.floor(h * 0.3), a = [0, 0, 0, 0, 0, 0], n = [0, 0];
+    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const q = (y * w + x) * 4, k = y < cut ? 0 : 1; a[k * 3] += d[q]; a[k * 3 + 1] += d[q + 1]; a[k * 3 + 2] += d[q + 2]; n[k]++; }
+    return a.map((v, i) => v / n[i < 3 ? 0 : 1]);
+  });
+  const tgt = st[0].map((_, i) => st.reduce((s, v) => s + v[i], 0) / st.length);
+  segs.forEach((s, k) => {
+    const g = s.getContext('2d'), w = s.width, h = s.height, id = g.getImageData(0, 0, w, h), d = id.data, y0 = h * 0.25, y1 = h * 0.45;
+    const gain = st[k].map((v, i) => clamp(tgt[i] / (v || 1), 0.85, 1.15));
+    for (let y = 0; y < h; y++) {
+      let u = clamp((y - y0) / (y1 - y0), 0, 1); u = u * u * (3 - 2 * u);   // smooth sky -> body hand-over
+      const gr = gain[0] + (gain[3] - gain[0]) * u, gg = gain[1] + (gain[4] - gain[1]) * u, gb = gain[2] + (gain[5] - gain[2]) * u;
+      for (let x = 0; x < w; x++) { const q = (y * w + x) * 4; d[q] = Math.min(255, d[q] * gr); d[q + 1] = Math.min(255, d[q + 1] * gg); d[q + 2] = Math.min(255, d[q + 2] * gb); }
+    }
+    g.putImageData(id, 0, 0);
+  });
+  return segs;
+}
 function alleyBGArt() {
   if (_alleyBG !== undefined) return _alleyBG; if (!AL_BG.every(i => i.ok)) return null;
   try {
     const segs = AL_BG.map(im => { const [c, g] = mk(im.naturalWidth, im.naturalHeight); g.drawImage(im, 0, 0); return scaleBy(c, 480 / c.width); });
+    normalizeSegs(segs);
     const scene = stitchSegs(segs, AL_OV), mask = stitchSegs(segs.map(skyMaskOf), AL_OV);
     const strips = segs.map(s => { const [c, g] = mk(s.width, H - GY); g.drawImage(s, 0, GY, s.width, H - GY, 0, 0, s.width, H - GY); return c; }), gs = stitchSegs(strips, AL_OV), [gt, gg] = mk(gs.width * 2, gs.height);   // street = same rows of the art, mirrored for the long loop
     gg.drawImage(gs, 0, 0); gg.save(); gg.translate(gs.width * 2, 0); gg.scale(-1, 1); gg.drawImage(gs, 0, 0); gg.restore();
