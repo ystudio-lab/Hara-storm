@@ -2694,7 +2694,7 @@ function renderStageProps(g, cam, sc) {   // per-stage decor layer
   const art = stageArt(currentStage);
   for (const d of sc.decor) {
     if (d.x < cam - 90 || d.x > cam + W + 90) continue;
-    if (cfg.drawDecor && cfg.decor.includes(d.kind) && cfg.drawDecor(d)) continue;
+    if (cfg.drawDecor && cfg.decor.includes(d.kind)) { ctx.save(); if (d.kind !== 'balc') ctx.filter = 'sepia(0.22) saturate(0.88)'; const done = cfg.drawDecor(d); ctx.restore(); if (done) continue; }
     if (!cfg.decor.includes(d.kind) || !art) { decorFallback(d); continue; }
     if (d.kind === 'cage') { const sp = art.get('cage', 30); R(ctx, d.x - 1, d.y, 2, 5, '#5C4033'); ctx.drawImage(sp, Math.round(d.x - sp.width / 2), Math.round(d.y + 4)); }
     else { shadowOval(d.x, GROUND, 14, 2); const sp = art.get(DECOR_H[d.kind][0], DECOR_H[d.kind][1]); drawSpr(sp, d.x, GROUND + 1); }
@@ -2839,7 +2839,7 @@ function drawAlleyLight(cam, t) {   // sun shafts + dust motes over the whole al
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
   for (let k = 0; k < 4; k++) {
     const x0 = ((k * 128 + 40 + Math.sin(t * 0.17 + k * 1.7) * 18 - cam * 0.1) % (W + 160) + W + 160) % (W + 160) - 80, w0 = 26 + (k % 2) * 14, a = 0.045 + 0.03 * (0.5 + 0.5 * Math.sin(t * 0.55 + k * 2.1));
-    ctx.fillStyle = `rgba(${warm},${a.toFixed(3)})`; ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + w0, 0); ctx.lineTo(x0 + w0 + 120, GY + 20); ctx.lineTo(x0 + 70, GY + 20); ctx.closePath(); ctx.fill();
+    for (const [sc, al] of [[1, 0.34], [0.64, 0.33], [0.32, 0.33]]) { const m = x0 + w0 / 2, hw = w0 * sc / 2; ctx.fillStyle = `rgba(${warm},${(a * 0.8 * al * 3).toFixed(3)})`; ctx.beginPath(); ctx.moveTo(m - hw, 0); ctx.lineTo(m + hw, 0); ctx.lineTo(m + hw + 95, GY + 20); ctx.lineTo(m - hw + 95, GY + 20); ctx.closePath(); ctx.fill(); }   // three nested layers = soft-edged beam
   }
   for (let i = 0; i < 28; i++) {
     const sd = i * 0.6180339, lay = 0.25 + (i % 3) * 0.3, x = (((sd * 977) % 1) * W * 1.4 + t * (4 + (i % 5) * 1.5) - cam * lay) % (W * 1.4), xx = ((x + W * 1.4) % (W * 1.4)) - 30, y = 20 + ((sd * 313) % 1) * (GY - 30) + Math.sin(t * 0.8 + i) * 4;
@@ -2847,7 +2847,7 @@ function drawAlleyLight(cam, t) {   // sun shafts + dust motes over the whole al
   }
   ctx.restore();
 }
-function bgAlley(sx, cam) {
+function bgAlleyOld(sx, cam) {
   const art = alleyArt(); if (!art) return bgStage1(sx, cam);
   const t = performance.now() / 1000;
   drawAlleySky(cam, t, sx);
@@ -2857,6 +2857,73 @@ function bgAlley(sx, cam) {
   const gw = art.ground.width, og = -Math.floor(cam % gw);
   for (let x = og; x < W; x += gw) ctx.drawImage(art.ground, x + sx, GY);
   R(ctx, 0, GY, W, 2, 'rgba(60,40,28,0.35)');
+}
+// ---- STAGE 1-1 BACKGROUND: three generated 16:9 segments (A entrance -> B archway -> C open square), chained left to right.
+// Each segment is scaled by ONE factor to 480x270 (aspect 16:9 kept), stitched with a 64px crossfade, scrolled with parallax; a continuous cobblestone strip (cut from the same art) carries the 1:1 street.
+const AL_BG = ['stage1_bg_a.jpg', 'stage1_bg_b.jpg', 'stage1_bg_c.jpg'].map(optImg), AL_OV = 64, AL_SKYH = 200;
+let _alleyBG;
+function skyMaskOf(seg) {   // sky = the greenish-grey region connected to the top edge (buildings are warmer); eroded 1px so cloud overlays never touch rooftops
+  const w = seg.width, h = seg.height, d = seg.getContext('2d').getImageData(0, 0, w, h).data, N = w * h, cand = new Uint8Array(N), m = new Uint8Array(N), st = [];
+  for (let y = 0; y < h * 0.72; y++) for (let x = 0; x < w; x++) { const p = y * w + x, r = d[p * 4], g = d[p * 4 + 1], b = d[p * 4 + 2]; if (g - r >= -12 && r - b < 56) cand[p] = 1; }
+  for (let x = 0; x < w; x++) if (cand[x]) { m[x] = 1; st.push(x); }
+  while (st.length) { const p = st.pop(), x = p % w, y = (p / w) | 0; for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) if (q >= 0 && cand[q] && !m[q]) { m[q] = 1; st.push(q); } }
+  const [c, g] = mk(w, h), id = g.createImageData(w, h);
+  for (let y = 1; y < h - 1; y++) for (let x = 0; x < w; x++) { const p = y * w + x; if (m[p] && (x === 0 || m[p - 1]) && (x === w - 1 || m[p + 1]) && m[p - w] && m[p + w]) { id.data[p * 4] = id.data[p * 4 + 1] = id.data[p * 4 + 2] = 255; id.data[p * 4 + 3] = 255; } }
+  for (let x = 0; x < w; x++) if (m[x]) { id.data[x * 4] = id.data[x * 4 + 1] = id.data[x * 4 + 2] = 255; id.data[x * 4 + 3] = 255; }
+  g.putImageData(id, 0, 0); return c;
+}
+function stitchSegs(segs, ow) {   // left -> right, each next segment fades in over `ow` px so seams never show a hard cut
+  const w = segs[0].width, h = segs[0].height, [c, g] = mk(segs.length * w - (segs.length - 1) * ow, h); g.drawImage(segs[0], 0, 0);
+  for (let k = 1; k < segs.length; k++) {
+    const [t, tg] = mk(w, h); tg.drawImage(segs[k], 0, 0); tg.globalCompositeOperation = 'destination-in';
+    const gr = tg.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(ow / w, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,1)'); tg.fillStyle = gr; tg.fillRect(0, 0, w, h);   // one full-canvas fill: destination-in clears everything outside the painted area
+    g.drawImage(t, k * (w - ow), 0);
+  }
+  return c;
+}
+function alleyBGArt() {
+  if (_alleyBG !== undefined) return _alleyBG; if (!AL_BG.every(i => i.ok)) return null;
+  try {
+    const segs = AL_BG.map(im => { const [c, g] = mk(im.naturalWidth, im.naturalHeight); g.drawImage(im, 0, 0); return scaleBy(c, 480 / c.width); });
+    const scene = stitchSegs(segs, AL_OV), mask = stitchSegs(segs.map(skyMaskOf), AL_OV);
+    const strips = segs.map(s => { const [c, g] = mk(s.width, H - GY); g.drawImage(s, 0, GY, s.width, H - GY, 0, 0, s.width, H - GY); return c; }), gs = stitchSegs(strips, AL_OV), [gt, gg] = mk(gs.width * 2, gs.height);   // street = same rows of the art, mirrored for the long loop
+    gg.drawImage(gs, 0, 0); gg.save(); gg.translate(gs.width * 2, 0); gg.scale(-1, 1); gg.drawImage(gs, 0, 0); gg.restore();
+    const [o, og] = mk(W, AL_SKYH);
+    return _alleyBG = { scene, mask, ground: gt, ov: o, og, f: (scene.width - W) / ARENA_L };
+  } catch (e) { console.warn('alley bg failed (fallback):', e); return _alleyBG = null; }
+}
+function skylineG(g, off, col) {
+  const P = 420; g.fillStyle = col;
+  for (let x0 = Math.floor(off / P) * P - P; x0 < W + P; x0 += P) {
+    const bx = x0 - off, f = (x, y, w, h) => g.fillRect(Math.round(bx + x), y, w, h);
+    f(0, 150, 160, 90); f(190, 138, 110, 100); f(330, 156, 90, 90); f(108, 86, 7, 66); f(105, 98, 13, 3); f(105, 112, 13, 3); f(109, 76, 5, 10); f(110, 66, 3, 10); f(210, 122, 4, 18); f(30, 132, 3, 20);
+    for (let k = 0; k < 18; k++) { const r = 20 - k; f(300 - r, 136 + k, r * 2, 1); } f(299, 112, 2, 14);
+  }
+}
+function softCloud(g, x, y, s, a) {
+  for (const [dx, dy, r] of [[0, 0, 15], [16, -5, 19], [36, 0, 15], [-14, 4, 10], [50, 4, 10]]) {
+    const gr = g.createRadialGradient(x + dx * s, y + dy * s, 0, x + dx * s, y + dy * s, r * s); gr.addColorStop(0, `rgba(240,236,214,${a})`); gr.addColorStop(1, 'rgba(240,236,214,0)'); g.fillStyle = gr; g.fillRect(x + (dx - r) * s, y + (dy - r) * s, r * 2 * s, r * 2 * s);
+  }
+}
+function drawSkyLife(art, off, cam, t, sx) {   // everything animated in the sky is painted on a scratch layer, then clipped to the sky mask so it never touches rooftops
+  const g = art.og, p = clamp((cam || 0) / ARENA_L, 0, 1); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, AL_SKYH);
+  skylineG(g, cam * 0.07 + t * 1.2, 'rgba(206,190,150,0.28)');   // distant skyline, drifting slower than the street
+  for (let i = 0; i < 7; i++) { const sp = 3.5 + i * 1.2, span = W + 220, x = ((i * 173 + t * sp - cam * 0.05) % span + span) % span - 110; softCloud(g, Math.round(x), 18 + ((i * 41) % 90), 0.9 + (i % 3) * 0.3, 0.34 + (i % 2) * 0.12); }
+  g.fillStyle = `rgba(255,190,110,${(0.32 * p + 0.025 * Math.sin(t * 0.4)).toFixed(3)})`; g.fillRect(0, 0, W, AL_SKYH);   // sky warms toward golden hour as the stage advances
+  g.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 4; k++) { const x0 = ((k * 128 + 30 + Math.sin(t * 0.17 + k * 1.7) * 18 - cam * 0.1) % (W + 160) + W + 160) % (W + 160) - 80, w0 = 26 + (k % 2) * 14, a = 0.05 + 0.04 * (0.5 + 0.5 * Math.sin(t * 0.55 + k * 2.1)); for (const [sc, al] of [[1, 0.34], [0.64, 0.33], [0.32, 0.33]]) { const m = x0 + w0 / 2, hw = w0 * sc / 2; g.fillStyle = `rgba(255,236,170,${(a * al * 3).toFixed(3)})`; g.beginPath(); g.moveTo(m - hw, 0); g.lineTo(m + hw, 0); g.lineTo(m + hw + 80, AL_SKYH); g.lineTo(m - hw + 80, AL_SKYH); g.closePath(); g.fill(); } }
+  g.globalCompositeOperation = 'destination-in'; g.drawImage(art.mask, -off, 0); g.globalCompositeOperation = 'source-over';
+  ctx.drawImage(art.ov, sx, 0);
+}
+function bgAlley(sx, cam) {
+  const nb = alleyBGArt(); if (!nb) return bgAlleyOld(sx, cam);
+  const t = performance.now() / 1000, off = Math.round(Math.min(cam || 0, ARENA_L) * nb.f);
+  ctx.drawImage(nb.scene, -off + sx, 0);
+  drawSkyLife(nb, off, cam, t, sx);
+  drawAlleyLight(cam, t);
+  const gw = nb.ground.width, og = -Math.floor((cam || 0) % gw);
+  for (let x = og; x < W; x += gw) ctx.drawImage(nb.ground, x + sx, GY);
+  R(ctx, 0, GY, W, 1, 'rgba(60,40,28,0.28)');
 }
 // ---- destructible cover (intact A -> broken B once enough bullets / blasts land on it; geometry never changes, only the sprite)
 function solidAlley(s) {
@@ -2948,7 +3015,7 @@ function alleyLaundry(p, t) {   // hittable washing line: sprite flutters betwee
   return true;
 }
 const STAGE_CONFIGS = {
-  1: { id: '1-1', name: 'مدخل الحارة', theme: null, bg: bgAlley, veil: 0.06, decor: ['lantern', 'cat', 'tea', 'balc'], solid: solidAlley, drawDecor: drawAlleyDecor, get crate() { const a = alleyArt(); return a ? { h1: 26, h2: 38, aspect: +a.asp.crate.toFixed(3) } : undefined; } },
+  1: { id: '1-1', name: 'مدخل الحارة', theme: null, bg: bgAlley, veil: 0.03, decor: ['lantern', 'cat', 'tea', 'balc'], solid: solidAlley, drawDecor: drawAlleyDecor, get crate() { const a = alleyArt(); return a ? { h1: 26, h2: 38, aspect: +a.asp.crate.toFixed(3) } : undefined; } },
   2: { id: '1-2', name: 'سوق الجمعة', theme: 'souk', bg: bgSheetStage, fg: fgSouq, decor: ['lamp', 'cage'], solid: solidSouq, crate: { h1: 26, h2: 38, aspect: 1.32 }, boss: 'shahin' },
   3: { id: '1-3', name: 'سطوح السيدة', theme: 'roof', bg: bgSheetStage, fg: fgRoof, decor: ['tank'], solid: solidRoof, crate: { h1: 24, h2: 36, aspect: 1.53 }, boss: 'winch' },
   4: { id: '1-4', name: 'ورشة السبتية', theme: 'yard', bg: bgSheetStage, fg: fgNone, solid: solidWorkshop, crate: { h1: 26, h2: 38, aspect: 1.5 } },
@@ -5284,7 +5351,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.HS = { alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
+window.HS = { alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
 })();
 </script>
 </body>
