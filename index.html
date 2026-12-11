@@ -110,7 +110,7 @@ const Snd = {
     const ac = this.ac;
     this.master = ac.createGain(); this.sfx = ac.createGain(); this.mus = ac.createGain();
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
-    this.sfx.gain.value = 0.9; this.mus.gain.value = 0.42;
+    this.sfx.gain.value = Settings.v.sfx; this.mus.gain.value = 0.42 * Settings.mus;
     this.sfx.connect(this.master); this.mus.connect(this.master); this.master.connect(comp).connect(ac.destination);
     this.master.gain.value = this.muted ? 0 : 1;
     const n = ac.sampleRate; this.noiseBuf = ac.createBuffer(1, n, n); const d = this.noiseBuf.getChannelData(0);
@@ -249,7 +249,7 @@ const Music = {
     const a = this.file; if (!a || !this.fileOk) return false;
     const want = !!this.FILE_MODES[this.mode] && this.on && !Snd.muted;
     if (want) {
-      const v = (this.mode === 'pause' ? 0.2 : 0.55) * (performance.now() < this.duckUntil ? this.duckLvl : 1);
+      const v = Math.min(1, (this.mode === 'pause' ? 0.2 : 0.55) * Settings.mus * (performance.now() < this.duckUntil ? this.duckLvl : 1));
       if (Math.abs(a.volume - v) > 0.004) a.volume = Math.max(0, Math.min(1, a.volume + (v - a.volume) * 0.12));   // eased: ducks and restores smoothly
       const pr = this.mode === 'boss' ? 1.12 : this.mode === 'chase' ? 1.08 : 1; if (a.playbackRate !== pr) a.playbackRate = pr;   // tension without bringing back the old tune
       if (a.paused) { const p = a.play(); if (p && p.catch) p.catch(() => { }); }
@@ -325,7 +325,7 @@ const Voice = {
   preload() { for (const id in this.FILES) this.load(id); },
   playing() { const c = this.cur && this.el[this.cur]; return c && !c.paused && !c.ended ? c : null; },
   play(id) {
-    if (Snd.muted || this.bad[id]) return;
+    if (Snd.muted || this.bad[id] || (!Settings.v.voice && this.ONCE[id])) return;   // Settings: VOICE / STINGS off silences the mission_start / boss_borai / mission_end stings
     const now = performance.now(); if (this.last[id] && (this.ONCE[id] || now - this.last[id] < (this.GAP[id] || 0))) return;
     const a = this.load(id); if (!a || this.bad[id]) return;
     const c = this.playing();
@@ -477,8 +477,10 @@ const STAGES = [
   { id: '1-2', ar: 'سوق الجمعة', en: 'FRIDAY MARKET', mission: 'SOUQ EL-GOMAA', boss: 'المعلم شاهين', pos: [147, 160], play: 'S11', par: 210, obj: 'CLEAR THE MARKET / SEARCH FOR INTEL' },
   { id: '1-3', ar: 'سطوح السيدة', en: 'SAYEDA ROOFTOPS', mission: 'SAYEDA ROOFTOPS', boss: 'الونش', pos: [210, 158], play: 'S11', par: 220, obj: 'CROSS THE ROOFTOPS / TAKE OUT THE SNIPERS' },
   { id: '1-4', ar: 'ورشة السبتية', en: 'SABTEYA WORKSHOP', mission: 'SABTEYA SCRAPYARD', boss: 'الأسطى حنكش', pos: [263, 109], play: 'S11', par: 230, obj: 'BLOW THE STASH / BREAK THE SHIELD' },
-  { id: '1-5', ar: 'موقف الميكروباص', en: 'MICROBUS STATION', mission: 'MICROBUS STATION', boss: 'كبير الموقف', pos: [327, 124], play: 'S11', par: 240, obj: 'BREAK THE CHECKPOINT / STOP THE BUS' },
+  { id: '1-5', ar: 'موقف شبرا', en: 'SHOBRA STATION', mission: 'MICROBUS STATION', boss: 'كبير الموقف', pos: [327, 124], play: 'S11', par: 240, obj: 'BREAK THE CHECKPOINT / STOP THE BUS' },
+  { id: '1-7', ar: 'سوق السمك', en: 'FISH MARKET', mission: 'FISH MARKET', boss: 'المعلم شاهين', pos: [329, 224], play: 'S11', par: 220, obj: 'CLEAR THE DOCKS / BREAK THE SMUGGLERS' },
   { id: '1-6', ar: 'الطريق الدائري', en: 'RING ROAD CHASE', mission: 'RING ROAD', boss: 'المارشال برعي', pos: [374, 84], play: 'S16', par: 200, obj: 'CHASE THE MARSHAL / FINAL SHOWDOWN' },
+  { id: '1-8', ar: 'قلعة صلاح الدين', en: 'SALADIN CITADEL', mission: 'SALADIN CITADEL', boss: 'الونش', pos: [417, 110], play: 'S11', par: 240, obj: 'STORM THE CITADEL / FINAL SHOWDOWN' },
 ];
 const stageById = id => STAGES.find(s => s.id === id);
 function nextPlayable(id) { const i = STAGES.findIndex(s => s.id === id); for (let j = i + 1; j < STAGES.length; j++) if (STAGES[j].play) return STAGES[j]; return null; }
@@ -755,6 +757,10 @@ function uiDraw() {
   UI.buttons.forEach((b, i) => {
     if (b.hidden || b.custom) return;
     const f = i === UI.focus;
+    if (uiSheet.ok) {
+      const st = !b.enabled ? 'grey' : (f && mouse.down && !touchMode) ? 'olive' : f ? 'gold' : 'green';
+      if (uiBtn(b, st)) { txt(b.label, b.x + b.w / 2, b.y + (b.h - (b.size || 10)) / 2 - 1, { align: 'center', size: b.size || 10, bold: true, shadow: false, color: st === 'gold' ? '#33210a' : st === 'grey' ? '#6e6a5c' : '#f6efd8' }); return; }
+    }
     const bg = !b.enabled ? '#121212' : f ? '#59381a' : '#171210', br = !b.enabled ? '#404040' : f ? '#ffd966' : '#8c6b38';
     R(ctx, b.x, b.y, b.w, b.h, br); R(ctx, b.x + 1, b.y + 1, b.w - 2, b.h - 2, bg);
     txt(b.label, b.x + b.w / 2, b.y + (b.h - (b.size || 10)) / 2 - 1, { align: 'center', size: b.size || 10, color: b.enabled ? (f ? '#fffbe0' : '#f2e0b3') : '#666' });
@@ -1050,11 +1056,25 @@ let scene = null, sceneName = '', paused = false, timeScale = 1, fade = 0, fadeT
 const SCENES = {};
 function go(name, delayFade = true) { if (name === 'LOADING') Voice.resetOnce(); if (Net.guest && !Net.force && name !== 'TITLE') return; if (delayFade) { fadeTo = name; fade = 0.001; } else { setScene(name); } }
 function setScene(name) { sceneName = name; scene = SCENES[name]; paused = false; timeScale = 1; uiReset(); Banner.s = ''; scene.enter(); Net.onScene(name); }
-function overlayActive() { return scene && ((scene.wali && scene.wali.active) || (scene.cameo && scene.cameo.active)); }
+function overlayActive() { return SettingsUI.overlay || (scene && ((scene.wali && scene.wali.active) || (scene.cameo && scene.cameo.active))); }
 
 // ---------------------------------------------------------------- Scene 1 art: title_screen.png / hero_select.png (optional, 1344x756)
 function optImg(src) { const im = PRE.add(new Image()); im.opt = true; im.ok = false; im.onload = () => { im.ok = true; im.cache = null; }; im.onerror = () => { im.ok = false; }; im.src = src; return im; }
-const titleImg = optImg('title_screen.png'), mapImg = optImg('map_screen.png'), missionImg = optImg('mission_complete.png');
+const bootImg = optImg('boot_loading.jpg'), heroSelImg = optImg('hero_select.jpg'), tallyImg = optImg('mission_tally.jpg'), heroCut = [0, 1, 2, 3, 4, 5, 6].map(i => optImg(`assets/heroes/hero${i}.png`));
+const titleImg = optImg('title_screen.png'), mapImg = optImg('mission_map2.jpg'), missionImg = optImg('mission_complete.png');
+// paint over a baked label with the colour sampled next to it (so live values replace the static art)
+function artPatch(art, x, y, w, h, sx, sy) {
+  art._pc = art._pc || {}; const k = x + ',' + y; let c = art._pc[k];
+  if (!c) { try { const d = art.getContext('2d').getImageData(sx, sy, 1, 1).data; c = `rgb(${d[0]},${d[1]},${d[2]})`; } catch (e) { c = '#3a3a30'; } art._pc[k] = c; }
+  R(ctx, x, y, w, h, c);
+}
+// a hero cutout, contained in a window and standing on its bottom edge
+function drawHeroCut(i, x, y, w, h, o = {}) {
+  const im = heroCut[i]; if (!im || !im.ok) { const art = heroCardArt(i, 0); if (art) ctx.drawImage(art, Math.round(x + w / 2 - art.width / 2), Math.round(y + h - art.height)); return; }
+  const k = Math.min(w / im.naturalWidth, h / im.naturalHeight), dw = Math.round(im.naturalWidth * k), dh = Math.round(im.naturalHeight * k);
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; if (o.a != null) ctx.globalAlpha = o.a; if (o.dim) ctx.filter = `brightness(${o.dim})`;
+  ctx.drawImage(im, Math.round(x + w / 2 - dw / 2 + (o.dx || 0)), Math.round(y + h - dh + (o.dy || 0)), dw, dh); ctx.restore();
+}
 function fitImage(im) {
   // pre-scale once (progressive, high quality) to exactly 480x270, then blit crisp every frame
   if (!im.ok) return null;
@@ -1076,25 +1096,245 @@ function heroCardArt(role, region) {
   return tintCache[k] = region ? tintCanvas(base, REGIONS[region].col, REGION_TINT) : base;
 }
 
+// ================================================================ SETTINGS · SUNSET FILTER · PIXEL SKY · UI SPRITE SHEET · LOGO
+const SET_DEF = { music: 0.8, sfx: 0.9, voice: true, sunset: true, sky: true, crt: true };
+const Settings = {
+  v: Object.assign({}, SET_DEF),
+  load() { try { const o = JSON.parse(localStorage.getItem('arka_settings') || 'null'); if (o) for (const k in SET_DEF) if (typeof o[k] === typeof SET_DEF[k]) this.v[k] = o[k]; } catch (_) { } this.v.music = clamp(this.v.music, 0, 1); this.v.sfx = clamp(this.v.sfx, 0, 1); },
+  save() { try { localStorage.setItem('arka_settings', JSON.stringify(this.v)); } catch (_) { } },
+  reset() { Object.assign(this.v, SET_DEF); this.apply(); this.save(); },
+  get mus() { return this.v.music / 0.8; },   // 80% (the default) = the original mix
+  apply() { if (Snd.ac && Snd.sfx && Snd.mus) { const t = Snd.ac.currentTime; Snd.sfx.gain.setTargetAtTime(this.v.sfx, t, 0.02); Snd.mus.gain.setTargetAtTime(0.42 * this.mus, t, 0.02); } },
+};
+Settings.load();
+
+// ---- UI sprite sheet (assets/ui/ui_sheet.png, white keyed to alpha) — everything is cached at its on-screen size and blitted crisp
+const uiSheet = optImg('assets/ui/ui_sheet.png'), logoImg = optImg('assets/ui/logo_arka.png'), settingsImg = optImg('settings_screen.jpg');
+const UIS = {
+  wide: { green: [846, 47, 228, 65], gold: [846, 121, 228, 66], olive: [846, 196, 228, 66], grey: [846, 270, 228, 66] },
+  star: { green: [1113, 47, 184, 84], gold: [1113, 143, 184, 90], olive: [1113, 245, 184, 90] },
+  icons: { dpad: [47, 365], up: [146, 365], left: [47, 466], down: [146, 466], right: [246, 466], cross: [351, 365], gren: [458, 365], jump: [565, 365], melee: [671, 365], swap: [778, 365], pause: [885, 365], audio: [991, 365], music: [1098, 365], full: [1205, 365] },
+  sw: { off: [47, 591, 112, 59], on: [47, 659, 113, 60] }, knob: [333, 599, 72, 53],
+  arrow: { l: [571, 606, 100, 95], r: [676, 606, 99, 95], gl: [791, 606, 98, 95], gr: [894, 606, 98, 95] },
+  round: { l: [1167, 588, 63, 63], r: [1234, 588, 63, 64], u: [1167, 656, 63, 63], d: [1234, 656, 63, 63] },
+};
+const uiCache = {};
+function uiSlice(sx, sy, sw, sh, dw, dh) {   // downscaled copy of a sheet region, cached
+  const key = sx + ',' + sy + ',' + dw + 'x' + dh; if (uiCache[key]) return uiCache[key];
+  if (!uiSheet.ok) return null;
+  const [c, g] = mk(Math.max(1, dw), Math.max(1, dh)); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(uiSheet, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return uiCache[key] = c;
+}
+function uiBtnSpr(state, w, h, kind = 'wide') {   // 9-sliced bevelled button: corners stay square, edges stretch
+  const key = `b|${kind}|${state}|${w}x${h}`; if (uiCache[key]) return uiCache[key];
+  if (!uiSheet.ok) return null;
+  const S = UIS[kind][state] || UIS[kind].green, [sx, sy, sw, sh] = S, cs = 17, cd = clamp(Math.round(cs * h / sh), 3, 8);
+  const [c, g] = mk(w, h); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  const xs = [0, cs, sw - cs, sw], ys = [0, cs, sh - cs, sh], xd = [0, cd, w - cd, w], yd = [0, cd, h - cd, h];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) g.drawImage(uiSheet, sx + xs[i], sy + ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], xd[i], yd[j], xd[i + 1] - xd[i], yd[j + 1] - yd[j]);
+  return uiCache[key] = c;
+}
+function uiIcon(name, active, d) { const I = UIS.icons[name]; if (!I) return null; const row = active && name !== 'dpad' && name !== 'up' ? 466 : I[1]; return uiSlice(I[0], row, 93, 94, d, d); }
+function uiSwitchSpr(on, w, h) { const S = UIS.sw[on ? 'on' : 'off']; return uiSlice(S[0], S[1], S[2], S[3], w, h); }
+// a sheet button in a state ('green' normal · 'gold' hover/active · 'olive' pressed · 'grey' disabled)
+function uiBtn(r, state, alpha) { const s = uiBtnSpr(state, r.w, r.h); if (!s) return false; if (alpha != null) ctx.globalAlpha = alpha; ctx.drawImage(s, Math.round(r.x), Math.round(r.y)); ctx.globalAlpha = 1; return true; }
+function uiHot(r) { return !touchMode && mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h; }
+function uiState(r, enabled, focus, on) { if (enabled === false) return 'grey'; if (uiHot(r) && mouse.down) return 'olive'; return (on || focus || uiHot(r)) ? 'gold' : 'green'; }
+function uiIconBtn(b, name, active, hover) {   // round HUD icon (music / sound / fullscreen) from the sheet
+  const d = b.r * 2 + 2, s = uiIcon(name, active || hover, d); if (!s) return false;
+  ctx.drawImage(s, Math.round(b.x - d / 2), Math.round(b.y - d / 2)); return true;
+}
+
+// ---- logo (high-quality prescale once per size, then blitted crisp) with arcade float + warm halo
+const logoCache = {};
+function logoCanvas(w) {
+  if (!logoImg.ok) return null; if (logoCache[w]) return logoCache[w];
+  let src = logoImg, sw = logoImg.naturalWidth, sh = logoImg.naturalHeight;
+  while (sw / 2 >= w) { const [c, g] = mk(Math.round(sw / 2), Math.round(sh / 2)); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height); src = c; sw = c.width; sh = c.height; }
+  const h = Math.round(w * sh / sw), [c, g] = mk(w, h); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h);
+  return logoCache[w] = c;
+}
+function drawLogo(cx, top, w, t) {
+  const L = logoCanvas(w); if (!L) return false;
+  const bob = Math.round(Math.sin(t * 2.1) * 2.5), x = Math.round(cx - L.width / 2), y = top + bob;
+  const gl = ctx.createRadialGradient(cx, y + L.height * 0.5, 6, cx, y + L.height * 0.5, L.width * 0.62);
+  gl.addColorStop(0, `rgba(255,170,70,${(0.2 + 0.07 * Math.sin(t * 3)).toFixed(3)})`); gl.addColorStop(1, 'rgba(255,120,30,0)');
+  ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gl; ctx.fillRect(x - 40, y - 30, L.width + 80, L.height + 60); ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(L, x, y); return true;
+}
+// replaces a baked-in logo with a soft haze built from the art on either side, so the new logo sits on clean ground
+function hazePatch(art, x0, y0, x1, y1) {
+  const key = `hz${x0},${y0},${x1},${y1}`; art._hz = art._hz || {};
+  if (!art._hz[key]) {
+    const w = x1 - x0, h = y1 - y0, [c, g] = mk(w, h), a = art.getContext('2d');
+    let ok = true;
+    try {
+      for (let y = 0; y < h; y++) {
+        const L = a.getImageData(Math.max(0, x0 - 6), y0 + y, 4, 1).data, Rr = a.getImageData(Math.min(W - 4, x1 + 2), y0 + y, 4, 1).data, av = (d) => [0, 1, 2].map(i => (d[i] + d[4 + i] + d[8 + i] + d[12 + i]) / 4);
+        const l = av(L), r = av(Rr), gr = g.createLinearGradient(0, 0, w, 0);
+        gr.addColorStop(0, `rgb(${l.map(Math.round)})`); gr.addColorStop(1, `rgb(${r.map(Math.round)})`); g.fillStyle = gr; g.fillRect(0, y, w, 1);
+      }
+    } catch (e) { ok = false; }
+    if (ok) {   // feather the four edges so the patch melts into the art
+      g.globalCompositeOperation = 'destination-in';
+      let m = g.createLinearGradient(0, 0, w, 0); m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(Math.min(0.45, 10 / w), 'rgba(0,0,0,1)'); m.addColorStop(Math.max(0.55, 1 - 10 / w), 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = m; g.fillRect(0, 0, w, h);
+      m = g.createLinearGradient(0, 0, 0, h); m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(Math.min(0.45, 8 / h), 'rgba(0,0,0,1)'); m.addColorStop(Math.max(0.55, 1 - 8 / h), 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = m; g.fillRect(0, 0, w, h);
+    }
+    art._hz[key] = ok ? c : null;
+  }
+  const c = art._hz[key]; if (c) ctx.drawImage(c, x0, y0);
+}
+
+// ---- animated parallax sunset sky: 3 layers of blocky pixel clouds drifting right -> left
+const Sky = {
+  spr: null,
+  build() {
+    this.spr = []; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let n = 0; n < 4; n++) {
+      const w = [56, 84, 118, 150][n], h = [16, 22, 28, 32][n], [c, g] = mk(w, h), nb = 3 + n, bumps = [];
+      for (let i = 0; i < nb; i++) bumps.push({ cx: w * (0.14 + 0.72 * i / (nb - 1)), r: h * (0.5 + 0.45 * rnd()) });
+      for (let px = 0; px < w; px += 2) {
+        let ht = 0; for (const b of bumps) { const d = (px - b.cx) / (b.r * 1.55); if (Math.abs(d) < 1) ht = Math.max(ht, b.r * Math.sqrt(1 - d * d)); }
+        ht = Math.min(h - 2, Math.round(ht / 2) * 2); if (ht < 2) continue;
+        for (let py = h - ht; py < h - 2; py += 2) {
+          const d = (py - (h - ht)) / ht;
+          g.fillStyle = d < 0.25 ? '#ffe3b5' : d < 0.6 ? '#f9ab70' : '#d06e7e'; g.fillRect(px, py, 2, 2);
+        }
+        g.fillStyle = '#9c4f7a'; g.fillRect(px, h - 2, 2, 2);   // flat violet underside
+      }
+      this.spr.push(c);
+    }
+  },
+  time() { return Settings.v.sky ? performance.now() / 1000 : 0; },   // STATIC freezes the drift
+  // g: target ctx · par: camera/scroll offset · a: overall alpha · y0..y1: band the clouds live in
+  clouds(g, par, a, y0, y1, t) {
+    if (!this.spr) this.build(); if (t == null) t = this.time();
+    const L = [{ sp: 3.2, pf: 0.03, s: 0.62, a: 0.5, n: 4 }, { sp: 6.5, pf: 0.07, s: 0.9, a: 0.72, n: 4 }, { sp: 11, pf: 0.14, s: 1.25, a: 0.9, n: 3 }], span = W + 220, band = Math.max(10, y1 - y0 - 28);
+    const sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = false;
+    for (let li = 0; li < L.length; li++) {
+      const l = L[li];
+      for (let i = 0; i < l.n; i++) {
+        const sp = this.spr[(i + li * 2) % 4], w = Math.round(sp.width * l.s), h = Math.round(sp.height * l.s);
+        const x = (((i * span / l.n + li * 61) - t * l.sp - (par || 0) * l.pf) % span + span) % span - 110, y = y0 + ((i * 53 + li * 37) % band) + li * 4;
+        g.globalAlpha = a * l.a; g.drawImage(sp, Math.round(x), Math.round(y), w, h);
+      }
+    }
+    g.globalAlpha = 1; g.imageSmoothingEnabled = sm;
+  },
+};
+// permanent warm sunset colour-grade (toggle: Settings ▸ SUNSET FILTER)
+function sunsetFilter() {
+  if (!Settings.v.sunset) return;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#ff7a1a'); g.addColorStop(1, '#ff9933');
+  ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.3; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);          // golden-hour tint
+  ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.22; ctx.fillStyle = '#ff5500'; ctx.fillRect(0, 0, W, H); // warm burn
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.07; ctx.fillStyle = '#ff9933'; ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+// ================================================================ SETTINGS & CONTROLS screen
+const SettingsUI = {
+  overlay: false, from: 'TITLE', f: 0, t: 0, drag: null, sfxT: 0,
+  ROWS: ['music', 'sfx', 'voice', 'sunset', 'sky', 'crt', 'back', 'reset'],
+  TR: { music: { x: 64, y: 93, w: 143, h: 12 }, sfx: { x: 64, y: 126, w: 143, h: 11 } },
+  TG: { voice: { x: 144, y: 146, w: 82, h: 14 }, sunset: { x: 144, y: 168, w: 82, h: 15 }, sky: { x: 144, y: 191, w: 82, h: 15 }, crt: { x: 144, y: 213, w: 82, h: 15 } },
+  BK: { x: 5, y: 245, w: 74, h: 20 }, RS: { x: 333, y: 245, w: 141, h: 20 },
+  LAB: { voice: ['ON', 'OFF'], sunset: ['ALWAYS ON', 'NORMAL'], sky: ['ACTIVE', 'STATIC'], crt: ['16-BIT CRT', 'OFF'] },
+  reset() { this.f = 0; this.t = 0; this.drag = null; this.overlay = false; },
+  rect(k) { return this.TR[k] || this.TG[k] || (k === 'back' ? this.BK : this.RS); },
+  hit(k) { const r = this.rect(k); if (this.TR[k]) return { x: 44, y: r.y - 7, w: 188, h: r.h + 14 }; if (this.TG[k]) return { x: 44, y: r.y - 3, w: 188, h: r.h + 6 }; return r; },
+  close() { Settings.save(); Snd.ok(); if (this.overlay) this.overlay = false; else go(this.from); },
+  toggle(k) {
+    Settings.v[k] = !Settings.v[k]; Settings.save(); Snd.ok();
+    if (k === 'voice' && !Settings.v.voice) { const c = Voice.playing(); if (c) { try { c.pause(); } catch (_) { } Music.unduck(); } }
+  },
+  adj(k, v) { v = clamp(Math.round(v * 20) / 20, 0, 1); if (v === Settings.v[k]) return; Settings.v[k] = v; Settings.apply(); const n = performance.now(); if (k === 'sfx' && n - this.sfxT > 110) { this.sfxT = n; Snd.blip(); } },
+  mouseVal(k) { const r = this.TR[k]; return (mouse.x - r.x - 3) / (r.w - 6); },
+  update(dt) {
+    this.t += dt; const mi = menuInput(), R_ = this.ROWS, n = R_.length;
+    if (mi.back || padJust(0, 9)) { this.close(); return; }
+    if (mi.up) { this.f = (this.f + n - 1) % n; Snd.blip(); }
+    if (mi.down) { this.f = (this.f + 1) % n; Snd.blip(); }
+    let k = R_[this.f];
+    if (mi.left || mi.right) {
+      const d = mi.right ? 1 : -1;
+      if (this.TR[k]) this.adj(k, Settings.v[k] + d * 0.05);
+      else if (this.TG[k]) this.toggle(k);
+      else { this.f = d > 0 ? 7 : 6; Snd.blip(); }
+    }
+    if (mi.ok) { if (this.TG[k]) this.toggle(k); else if (k === 'back') { this.close(); return; } else if (k === 'reset') { Settings.reset(); Snd.ok(); } }
+    if (mouse.moved && !touchMode) R_.forEach((kk, i) => { if (inRect(this.hit(kk), mouse.x, mouse.y)) this.f = i; });
+    if (mouse.click) {
+      for (let i = 0; i < n; i++) {
+        const kk = R_[i]; if (!inRect(this.hit(kk), mouse.x, mouse.y)) continue;
+        this.f = i;
+        if (this.TR[kk]) { this.drag = kk; this.adj(kk, this.mouseVal(kk)); }
+        else if (this.TG[kk]) this.toggle(kk);
+        else if (kk === 'back') { this.close(); return; } else { Settings.reset(); Snd.ok(); }
+        break;
+      }
+    }
+    if (this.drag) { if (!mouse.down) { this.drag = null; Settings.save(); } else this.adj(this.drag, this.mouseVal(this.drag)); }
+  },
+  slider(art, k, label) {
+    const tr = this.TR[k], v = Settings.v[k], foc = this.ROWS[this.f] === k;
+    if (art) artPatch(art, 62, tr.y - 1, 168, tr.h + 2, 200, tr.y + tr.h + 6); else R(ctx, 62, tr.y - 1, 168, tr.h + 2, '#2b3126');
+    R(ctx, tr.x, tr.y, tr.w, tr.h, '#0d0f08'); R(ctx, tr.x + 1, tr.y + 1, tr.w - 2, tr.h - 2, '#6b6a47'); R(ctx, tr.x + 2, tr.y + 2, tr.w - 4, tr.h - 4, '#14170e');
+    const segs = Math.floor((tr.w - 6) / 4), lit = Math.round(v * segs);
+    for (let i = 0; i < segs; i++) { const x = tr.x + 3 + i * 4; if (i < lit) { R(ctx, x, tr.y + 3, 3, tr.h - 6, '#f0a030'); R(ctx, x, tr.y + 3, 3, 1, '#ffe08a'); } else R(ctx, x, tr.y + 3, 3, tr.h - 6, '#2a2e1d'); }
+    const kx = Math.round(tr.x + 3 + v * (tr.w - 6)), kh = tr.h + 5, kn = uiSlice(UIS.knob[0], UIS.knob[1], UIS.knob[2], UIS.knob[3], 8, kh);
+    if (kn) ctx.drawImage(kn, kx - 4, tr.y - 2); else R(ctx, kx - 2, tr.y - 2, 5, kh, '#c9b98a');
+    txt(Math.round(v * 100) + '%', tr.x + tr.w + 4, tr.y + 1, { size: 8, bold: true, color: foc ? '#ffe680' : '#f2e6c8' });
+    if (foc) { ctx.globalAlpha = 0.5 + 0.3 * Math.sin(this.t * 6); ctx.strokeStyle = '#ffd24d'; ctx.strokeRect(46.5, tr.y - 4.5, 183, tr.h + 9); ctx.globalAlpha = 1; }
+  },
+  toggleRow(art, k) {
+    const r = this.TG[k], on = Settings.v[k], foc = this.ROWS[this.f] === k, lab = this.LAB[k][on ? 0 : 1];
+    if (art) artPatch(art, r.x - 3, r.y - 2, r.w + 7, r.h + 4, 228, r.y + r.h + 4); else R(ctx, r.x - 3, r.y - 2, r.w + 7, r.h + 4, '#2b3126');
+    const st = uiState(r, true, foc, on);
+    if (!uiBtn(r, st)) { R(ctx, r.x, r.y, r.w, r.h, on ? '#c98a2a' : '#4a5238'); }
+    const sw = uiSwitchSpr(on, 20, 11); if (sw) ctx.drawImage(sw, r.x + 5, r.y + Math.round((r.h - 11) / 2));
+    txt(lab, r.x + 29 + (r.w - 32) / 2, r.y + Math.round((r.h - 7) / 2) - 1, { size: 7, bold: true, align: 'center', color: st === 'gold' ? '#33210a' : '#f2e6c8', shadow: false, maxW: r.w - 34 });
+    if (foc) { ctx.globalAlpha = 0.5 + 0.3 * Math.sin(this.t * 6); ctx.strokeStyle = '#ffd24d'; ctx.strokeRect(46.5, r.y - 3.5, 183, r.h + 7); ctx.globalAlpha = 1; }
+  },
+  button(r, k, en, ar) {
+    const foc = this.ROWS[this.f] === k, st = uiState(r, true, foc, false);
+    if (!uiBtn(r, st)) { R(ctx, r.x, r.y, r.w, r.h, '#4a5238'); }
+    const c = st === 'gold' ? '#33210a' : '#f2e6c8';
+    txt(en, r.x + 9, r.y + 6, { size: 7, bold: true, color: c, shadow: false });
+    txt(ar, r.x + r.w - 9, r.y + 6, { size: 7, bold: true, color: c, align: 'right', shadow: false });
+  },
+  draw() {
+    const art = fitImage(settingsImg);
+    if (art) ctx.drawImage(art, 0, 0);
+    else { R(ctx, 0, 0, W, H, '#1c1712'); panel(36, 40, 190, 196, '#2b3126', '#6b6a47'); panel(250, 40, 194, 196, '#2b3126', '#6b6a47'); txt('SETTINGS & CONTROLS  الإعدادات والتحكم', W / 2, 14, { size: 11, bold: true, align: 'center', color: '#ffd24d' }); }
+    if (this.overlay) { ctx.fillStyle = 'rgba(0,0,0,0.0)'; }
+    this.slider(art, 'music'); this.slider(art, 'sfx');
+    for (const k of ['voice', 'sunset', 'sky', 'crt']) this.toggleRow(art, k);
+    this.button(this.BK, 'back', '◀ BACK', 'رجوع'); this.button(this.RS, 'reset', 'RESET DEFAULTS', 'الإعدادات الافتراضية');
+  },
+};
+SCENES.SETTINGS = { enter() { SettingsUI.reset(); }, update(dt) { SettingsUI.update(dt); }, draw() { SettingsUI.draw(); } };
+function openSettings(from) { SettingsUI.from = from || 'TITLE'; go('SETTINGS'); }
+
 // ---------------------------------------------------------------- TITLE  (اضغط ابدأ / PRESS START · 1P / 2P MODE)
-const TITLE_START = { x: 140, y: 225, w: 200, h: 18 }, TITLE_MODE = { x: 190, y: 244, w: 100, h: 15 }, TITLE_HELP = { x: 6, y: 250, w: 60, h: 14 };
+const TITLE_START = { x: 140, y: 225, w: 200, h: 18 }, TITLE_MODE = { x: 190, y: 244, w: 100, h: 15 }, TITLE_HELP = { x: 6, y: 247, w: 70, h: 17 };
 const inRect = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 SCENES.TITLE = {
-  enter() { this.t = 0; this.help = false; Lobby.open = false; uiReset(); if (Game.mode !== 'coop') Game.mode = 'solo'; },
+  enter() { this.t = 0; this.help = false; Game.locked = false; Game.campScore = 0; Lobby.open = false; uiReset(); if (Game.mode !== 'coop') Game.mode = 'solo'; },
   toggle() { Game.mode = Game.mode === 'coop' ? 'solo' : 'coop'; Snd.blip(); },
   update(dt) {
     this.t += dt;
     const mi = menuInput();
     if (Lobby.open) { Lobby.update(dt); return; }
-    if (this.help) { if (mi.back || mi.ok || mouse.click || Object.keys(pressed).length) { this.help = false; mouse.click = false; } return; }
-    if (mi.left || mi.right || mi.up || mi.down) this.toggle();
-    if (pressed.KeyH) { this.help = true; return; }
+        if (mi.left || mi.right || mi.up || mi.down) this.toggle();
+    if (pressed.KeyH) { Snd.ok(); openSettings('TITLE'); return; }
     if (pressed.KeyO) { Snd.ok(); Lobby.show('menu'); return; }
     if (mouse.click) {
       if (inRect(TITLE_1P, mouse.x, mouse.y)) { Game.mode = 'solo'; Snd.ok(); go('MAP'); }
       else if (inRect(TITLE_2P, mouse.x, mouse.y)) { Snd.ok(); Lobby.show('menu'); }
       else if (inRect(TITLE_MODE, mouse.x, mouse.y)) this.toggle();
-      else if (inRect(TITLE_HELP, mouse.x, mouse.y)) this.help = true;
+      else if (inRect(TITLE_HELP, mouse.x, mouse.y)) { Snd.ok(); openSettings('TITLE'); }
       else { Snd.ok(); go('MAP'); }
       return;
     }
@@ -1102,8 +1342,11 @@ SCENES.TITLE = {
   },
   draw() {
     const art = fitImage(titleImg);
-    if (art) ctx.drawImage(art, 0, 0);
-    else {
+    if (art) {
+      ctx.drawImage(art, 0, 0); hazePatch(art, 158, 24, 326, 152);   // the baked-in wordmark is replaced by the new ARKA logo
+      ctx.save(); ctx.beginPath(); ctx.rect(98, 2, 268, 84); ctx.clip(); Sky.clouds(ctx, 0, 0.6, 4, 86); ctx.restore();
+      drawLogo(240, 14, 232, this.t);
+    } else {
       const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#2b1220'); g.addColorStop(0.6, '#a6452a'); g.addColorStop(1, '#1a0d10');
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       disc(ctx, 380, 120, 46, '#e0662e'); disc(ctx, 380, 120, 38, '#f28033');
@@ -1130,7 +1373,7 @@ SCENES.TITLE = {
     txt('2P', M.x + 58, M.y + 2, { size: 10, align: 'center', bold: true, color: two ? '#80ccff' : '#8c8070' });
     txt('MODE', M.x + 80, M.y + 4, { size: 7, align: 'center', color: '#f2e6c8' });
     dBtn(TITLE_1P, '1P  فردي', { size: 10 }); dBtn(TITLE_2P, '2P  زوجي أونلاين', { alt: true, size: 10 });
-    R(ctx, TITLE_HELP.x, TITLE_HELP.y, TITLE_HELP.w, TITLE_HELP.h, 'rgba(20,14,10,0.85)'); txt('? CONTROLS', TITLE_HELP.x + TITLE_HELP.w / 2, TITLE_HELP.y + 2, { size: 8, align: 'center', color: '#ffd24d' });
+    dBtn(TITLE_HELP, 'SETTINGS ⚙', { size: 8 });
     txt('YOUSRY STUDIO · v1.2', W - 6, H - 12, { size: 7, align: 'right', color: '#d9c08c' });
     if (this.help) {
       panel(30, 20, 420, 230, 'rgba(10,8,8,0.97)', '#ffd24d');
@@ -1155,6 +1398,13 @@ SCENES.TITLE = {
 const SEL_HEROES = [0, 1, 2, 3, 4, 5, 6]; // SHAMS · SALAMA · SABETO · QORANS · GEEIDY · AWAD · SAMBO
 const CARD_W = 60, CARD_H = 164, CARD_GAP = 4, CARD_X0 = 18, CARD_Y = 62, TERRA = '#C46B43';
 const SEL_BACK = { x: 4, y: 246, w: 56, h: 16 }, SEL_START = { x: 416, y: 246, w: 60, h: 16 };
+// coverflow geometry on hero_select.jpg (480x270): windows, name plates, stat-bar rows of the three baked card frames
+const CF = {
+  c: { win: [196, 83, 90, 90], plate: [205, 172, 70, 14], bx: 217.5, bw: 65.5, rows: [197.5, 207.9, 218.2] },
+  l: { win: [81, 94, 76, 76], plate: [89, 168, 59, 12], bx: 99.6, bw: 54, rows: [190.4, 199.3, 207.9] },
+  r: { win: [325, 94, 74, 76], plate: [332, 168, 59, 12], bx: 343.6, bw: 53.5, rows: [190.4, 199.3, 207.9] },
+};
+const CF_L = { x: 183, y: 246, w: 19, h: 18 }, CF_R = { x: 278, y: 246, w: 19, h: 18 }, CF_PIPS = { x: 206, y: 252, p: 9.4 }, CF_BACK = { x: 14, y: 235, w: 59, h: 28 }, CF_START = { x: 408, y: 235, w: 58, h: 28 };
 const RG_STRIP = { x: 72, y: 245, w: 336, h: 18 }, CR_PIPS = { x: 98, y: 250 }, CR_L = { x: 74, y: 246, w: 16, h: 16 }, CR_R = { x: 390, y: 246, w: 16, h: 16 };   // arcade carousel strip (replaces the old governorate picker)
 function heroStats(i, reg) {
   const s = buildStats(i, reg), role = ROLES[i], w = SIDE_WEAPONS[HERO_BASE_WEAPON[i]];
@@ -1206,7 +1456,7 @@ function drawChevronBtn(r, dir, hot) {
 }
 SCENES.SQUAD = {
   enter() {
-    this.t = 0; this.sel = 1; this.press = null; this.wheelT = 0; this.pop = 0; uiReset();
+    this.t = 0; this.sel = 1; this.press = null; this.wheelT = 0; this.pop = 0; this.sl = 0; this.pd = null; uiReset();
     for (const h of SEL_HEROES) Game.loadout[h] = 0;   // governorate picking is gone: every hero uses the base loadout
     if (!SEL_HEROES.includes(Game.hero)) Game.hero = SEL_HEROES[1];
     if (Game.mode === 'coop' && (!SEL_HEROES.includes(Game.hero2) || Game.hero2 === Game.hero)) Game.hero2 = SEL_HEROES.find(h => h !== Game.hero);
@@ -1215,28 +1465,33 @@ SCENES.SQUAD = {
   cur() { return this.sel === 1 ? Game.hero : Game.hero2; },
   setCur(i) { if (this.sel === 1) Game.hero = i; else Game.hero2 = i; },
   blocked(i) { if (Net.live) return i === (this.sel === 1 ? Game.hero2 : Game.hero); return Game.mode === 'coop' && this.sel === 2 && i === Game.hero; },
-  focus(k) { const i = SEL_HEROES[k]; if (this.blocked(i)) return; if (this.cur() !== i) { this.setCur(i); this.pop = 0.25; Snd.blip(); save(); } },
+  focus(k) { const i = SEL_HEROES[k]; if (this.blocked(i)) return; if (this.cur() !== i) { const ck = SEL_HEROES.indexOf(this.cur()); this.setCur(i); this.pop = 0.25; this.sl = k > ck ? 1 : -1; Snd.blip(); save(); } },
   cycle(d) {
     let k = SEL_HEROES.indexOf(this.cur());
     for (let n = 0; n < SEL_HEROES.length; n++) { k = (k + d + SEL_HEROES.length) % SEL_HEROES.length; if (!this.blocked(SEL_HEROES[k])) break; }
-    this.setCur(SEL_HEROES[k]); this.pop = 0.25; Snd.blip(); save();
+    this.setCur(SEL_HEROES[k]); this.pop = 0.25; this.sl = d > 0 ? 1 : -1; Snd.blip(); save();
   },
   confirm() {
     if (Net.live) { const sl = this.sel; Net.rdy[sl] = !Net.rdy[sl]; Net.send({ k: 'ready', slot: sl, v: Net.rdy[sl] }); Snd.ok(); return; }
     if (Game.mode === 'coop' && this.sel === 1) { this.sel = 2; if (Game.hero2 === Game.hero) Game.hero2 = SEL_HEROES.find(h => h !== Game.hero); Snd.ok(); }
-    else { save(); Snd.ok(); startStage(); }
+    else { Game.locked = Game.mode === 'solo'; save(); Snd.ok(); startStage(); }   // START locks the 1P hero for the rest of the campaign
   },
   back() { if (Net.live) { if (Net.rdy[this.sel]) { Net.rdy[this.sel] = false; Net.send({ k: 'ready', slot: this.sel, v: false }); Snd.blip(); } else if (Net.host) go('MAP'); else Snd.hit(); return; } if (Game.mode === 'coop' && this.sel === 2) { this.sel = 1; Snd.blip(); } else go('MAP'); },
-  tap(x, y) {
-    if (inRect(SEL_START, x, y)) return this.confirm();
-    if (inRect(SEL_BACK, x, y)) return this.back();
-    if (inRect(CR_L, x, y)) return this.cycle(-1);
-    if (inRect(CR_R, x, y)) return this.cycle(1);
-    for (let k = 0; k < SEL_HEROES.length; k++) if (inRect({ x: CR_PIPS.x + k * 9 - 1, y: CR_PIPS.y - 3, w: 10, h: 14 }, x, y)) return this.focus(k);
-    for (let k = 0; k < SEL_HEROES.length; k++) {
-      const cx = CARD_X0 + k * (CARD_W + CARD_GAP);
-      if (inRect({ x: cx, y: CARD_Y - 10, w: CARD_W, h: CARD_H + 10 }, x, y)) { if (this.cur() === SEL_HEROES[k]) return this.confirm(); return this.focus(k); }
+  nb(d) {   // hero index of the neighbour card (skips nothing — a blocked hero is still shown, just not selectable)
+    const n = SEL_HEROES.length, k = (SEL_HEROES.indexOf(this.cur()) + d + n) % n; return SEL_HEROES[k];
+  },
+  tap(x, y, press) {
+    if (press) {   // buttons act on press; cards act on release (so a drag can scroll without confirming)
+      if (inRect(CF_START, x, y)) { this.confirm(); return true; }
+      if (inRect(CF_BACK, x, y)) { this.back(); return true; }
+      if (inRect(CF_L, x, y)) { this.cycle(-1); return true; }
+      if (inRect(CF_R, x, y)) { this.cycle(1); return true; }
+      for (let k = 0; k < SEL_HEROES.length; k++) if (inRect({ x: CF_PIPS.x + k * CF_PIPS.p - 1, y: CF_PIPS.y - 4, w: CF_PIPS.p, h: 14 }, x, y)) { this.focus(k); return true; }
+      return false;
     }
+    if (x > 190 && x < 290 && y > 62 && y < 232) return this.confirm();
+    if (x > 70 && x < 170 && y > 78 && y < 232) return this.cycle(-1);
+    if (x > 310 && x < 410 && y > 78 && y < 232) return this.cycle(1);
   },
   update(dt) {
     this.t += dt; this.pop = Math.max(0, (this.pop || 0) - dt);
@@ -1245,94 +1500,54 @@ SCENES.SQUAD = {
     if (pressed.ArrowRight || pressed.KeyD || padJust(0, 15)) this.cycle(1);
     if (pressed.Enter || pressed.Space || pressed.NumpadEnter || padJust(0, 0) || padJust(0, 9)) { this.confirm(); return; }
     if (pressed.Escape || pressed.Backspace || padJust(0, 1)) { this.back(); return; }
-    if (mouse.click) { mouse.click = false; const p = (touchMode && touches.size) ? [...touches.values()][0] : mouse; this.tap(p.sx != null && touchMode ? p.sx : p.x, p.sy != null && touchMode ? p.sy : p.y); }
+    this.sl += (0 - this.sl) * Math.min(1, dt * 11); if (Math.abs(this.sl) < 0.01) this.sl = 0;
+    if (mouse.click) {
+      mouse.click = false; const p = (touchMode && touches.size) ? [...touches.values()][0] : mouse, px = p.sx != null && touchMode ? p.sx : p.x, py = p.sy != null && touchMode ? p.sy : p.y;
+      if (!this.tap(px, py, true)) this.pd = { x: px, y: py, ox: px, drag: false, t: 0 };
+    }
+    if (this.pd) {   // horizontal drag scrolls the carousel; a short press-and-release on a card taps it
+      const pd = this.pd; pd.t += dt;
+      if (mouse.down && !touchMode) { if (Math.abs(mouse.x - pd.ox) > 26) { pd.drag = true; this.cycle(mouse.x < pd.ox ? 1 : -1); pd.ox = mouse.x; } }
+      else { if (!pd.drag) this.tap(pd.x, pd.y, false); this.pd = null; }
+    }
   },
-  drawCard(k) {
-    const i = SEL_HEROES[k], role = ROLES[i], reg = Game.loadout[i];
-    const x = CARD_X0 + k * (CARD_W + CARD_GAP), y = CARD_Y, w = CARD_W, h = CARD_H;
-    const cursor = this.cur() === i, is1 = Game.hero === i, is2 = Game.mode === 'coop' && Game.hero2 === i;
-    const acc = (this.sel === 2 && cursor) ? '#4db8ff' : TERRA;
-    if (cursor) {
-      const glow = 0.4 + 0.45 * Math.abs(Math.sin(this.t * 3.6));
-      ctx.save(); ctx.globalAlpha = glow; ctx.strokeStyle = acc;
-      for (let n = 4; n >= 1; n--) ctx.strokeRect(x - n - 0.5, y - n - 0.5, w + 2 * n + 1, h + 2 * n + 1);
-      ctx.restore();
-    }
-    R(ctx, x - 1, y - 1, w + 2, h + 2, cursor ? '#2a140b' : '#2a1a10'); R(ctx, x, y, w, h, cursor ? acc : '#7b5232');
-    if (!cursor) for (let yy = y + 2; yy < y + h - 2; yy += 5) { R(ctx, x + 1, yy, 2, 1, '#8d6240'); R(ctx, x + w - 3, yy + 2, 2, 1, '#5e3d24'); }
-    else { R(ctx, x + 1, y + 1, w - 2, 1, '#e49a72'); R(ctx, x + 1, y + h - 2, w - 2, 1, '#8a4526'); }
-    R(ctx, x + 4, y + 4, w - 8, h - 8, '#1f150c'); R(ctx, x + 5, y + 5, w - 10, h - 10, '#e8dcc0'); R(ctx, x + 5, y + 5, w - 10, 1, '#f6eed8');
-    for (let n = 0; n < 10; n++) R(ctx, x + 8 + (n * 37 + i * 11) % (w - 18), y + 9 + (n * 53) % (h - 70), 2, 1, '#d2c19b');
-    for (const sx of [x + 6, x + w - 20]) {
-      R(ctx, sx - 1, y + 5, 16, 20, '#2b2f31'); R(ctx, sx, y + 6, 14, 18, '#868b90');
-      for (let xx = sx; xx < sx + 14; xx += 3) { R(ctx, xx, y + 6, 1, 18, '#aab0b5'); R(ctx, xx + 2, y + 6, 1, 18, '#5f646a'); }
-      R(ctx, sx, y + 21, 14, 3, '#7a4a2d'); R(ctx, sx + 1, y + 8, 2, 2, '#3a3f44');
-    }
-    // portrait (tinted by region)
-    ctx.save(); ctx.beginPath(); ctx.rect(x + 5, y + 5, w - 10, 102); ctx.clip();
-    const fy = y + 103; R(ctx, x + 5, fy, w - 10, 4, 'rgba(120,96,64,0.45)');
-    ctx.globalAlpha = 0.28; disc(ctx, x + w / 2, fy, 16, '#2b1a0e'); ctx.globalAlpha = 1;
-    const art = heroCardArt(i, reg), bob = cursor ? Math.round(Math.sin(this.t * 4) * 1) : 0;
-    if (art) ctx.drawImage(art, Math.round(x + w / 2 - art.width / 2), Math.round(fy - art.height) + bob);
+  cfCard(pos, i, slideOff) {   // fills one baked frame with live data: portrait, role plate, ATK/SPD/SPL
+    const G = CF[pos], role = ROLES[i], cur = pos === 'c', w = G.win;
+    ctx.save(); ctx.beginPath(); ctx.rect(w[0], w[1], w[2], w[3]); ctx.clip();
+    drawHeroCut(i, w[0] + 3, w[1] + 3, w[2] - 6, w[3] - 6, { dx: slideOff, dim: cur ? 0 : 0.78, a: cur ? 1 : 0.92, dy: cur ? Math.round(Math.sin(this.t * 3.4) * 1) : 0 });
+    // name ribbon
+    R(ctx, w[0], w[1] + w[3] - 11, w[2], 11, 'rgba(24,16,10,0.72)'); txt(role.ar, w[0] + w[2] / 2, w[1] + w[3] - 10, { size: cur ? 8 : 6.5, bold: true, align: 'center', color: cur ? '#ffe9a8' : '#cfc3a0', maxW: w[2] - 6 });
     ctx.restore();
-    R(ctx, x + 5, y + 106, w - 10, 2, REGIONS[reg].col);
-    if (is1) { R(ctx, x + 1, y - 12, 22, 12, '#14100c'); R(ctx, x + 2, y - 11, 20, 10, '#3a1c0e'); txt('1P', x + 12, y - 11, { size: 9, bold: true, align: 'center', color: '#ffa04d' }); }
-    if (is2) { R(ctx, x + w - 23, y - 12, 22, 12, '#0c1014'); R(ctx, x + w - 22, y - 11, 20, 10, Net.live ? '#3a3414' : '#0e2236'); txt('2P', x + w - 12, y - 11, { size: 9, bold: true, align: 'center', color: Net.live ? '#d8c24f' : '#7fd0ff' }); }
-    for (const [bx, by, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
-      R(ctx, dx > 0 ? bx : bx - 8, dy > 0 ? by : by - 3, 8, 3, '#7d8388'); R(ctx, dx > 0 ? bx : bx - 3, dy > 0 ? by : by - 8, 3, 8, '#7d8388'); R(ctx, dx > 0 ? bx + 1 : bx - 4, dy > 0 ? by + 1 : by - 4, 2, 2, '#c4c9cd');
-    }
-    R(ctx, x + 5, y + 108, w - 10, 51, '#f4ecd8'); R(ctx, x + 5, y + 158, w - 10, 1, '#b8a77f');
-    txt(role.ar, x + w / 2, y + 109, { size: 9, bold: true, align: 'center', color: '#1f150c', shadow: false, maxW: w - 12 });
-    txt(role.roleEn, x + w / 2, y + 121, { size: 5, bold: true, align: 'center', color: '#5c4a33', shadow: false, maxW: w - 12 });
-    R(ctx, x + 8, y + 129, w - 16, 1, '#cdbf9c');
-    heroStats(i, reg).forEach(([n, v, col], j) => {
-      const by = y + 132 + j * 8;
-      txt(n, x + 8, by - 1, { size: 5, bold: true, color: '#3d2e1f', shadow: false });
-      R(ctx, x + 25, by, 27, 6, '#2b2118');
-      for (let s2 = 0; s2 < 4; s2++) R(ctx, x + 26 + s2 * 6.5, by + 1, 6, 4, s2 < Math.round(v * 4) ? col : '#554a3c');
+    const pl = G.plate, art = this.art;
+    R(ctx, pl[0], pl[1], pl[2], pl[3], cur ? '#5a3a14' : '#1f2417'); R(ctx, pl[0] + 1, pl[1] + 1, pl[2] - 2, pl[3] - 2, cur ? '#d9a24c' : '#a9a27a'); R(ctx, pl[0] + 1, pl[1] + 1, pl[2] - 2, 2, cur ? '#f3cf86' : '#cdc7a0');
+    txt(role.roleEn, pl[0] + pl[2] / 2, pl[1] + (cur ? 2.5 : 2), { size: cur ? 8 : 6, bold: true, align: 'center', color: '#2a1a0a', shadow: false, maxW: pl[2] - 6 });
+    heroStats(i, 0).forEach(([n, v, col], j) => {
+      const y = G.rows[j] - 3.5, sw = G.bw / 8, on = Math.round(v * 8);
+      for (let s = 0; s < 8; s++) if (s < on) { R(ctx, Math.round(G.bx + s * sw + 0.6), Math.round(y), Math.max(2, Math.round(sw - 1.2)), cur ? 7 : 6, col); R(ctx, Math.round(G.bx + s * sw + 0.6), Math.round(y), Math.max(2, Math.round(sw - 1.2)), 1, 'rgba(255,255,255,0.35)'); }
     });
   },
   draw() {
-    ctx.drawImage(selBackdrop2(), 0, 0);
-    // hanging cables
-    ctx.strokeStyle = '#17110d'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(0, 14); ctx.quadraticCurveTo(50, 40, 124, 22); ctx.moveTo(W, 14); ctx.quadraticCurveTo(W - 50, 40, W - 124, 22); ctx.stroke(); ctx.lineWidth = 1;
-    // sign plate
-    R(ctx, 118, 6, 244, 40, '#1f2319'); R(ctx, 120, 8, 240, 36, '#5f6b58'); R(ctx, 122, 10, 236, 32, '#76836b'); R(ctx, 122, 10, 236, 2, '#98a58a'); R(ctx, 122, 40, 236, 2, '#4d5846');
-    for (const [bx, by] of [[124, 12], [352, 12], [124, 36], [352, 36]]) { R(ctx, bx, by, 4, 4, '#2d3329'); R(ctx, bx + 1, by + 1, 2, 2, '#c3cbb5'); }
-    for (const sx of [138, 342]) txt('★', sx, 17, { size: 11, align: 'center', color: '#f2c230' });
-    txt('اختر البطل - SELECT HERO', W / 2, 17, { size: 14, bold: true, align: 'center', color: '#f2e3b0', maxW: 180 });
-    for (let k = 0; k < SEL_HEROES.length; k++) if (this.cur() !== SEL_HEROES[k]) this.drawCard(k);
-    this.drawCard(SEL_HEROES.indexOf(this.cur()));
-    // arcade carousel strip: ◀ [7 pips] name · role · quick stats ▶
-    const cur = this.cur(), ck = SEL_HEROES.indexOf(cur), role = ROLES[cur], S = RG_STRIP, pop = this.pop > 0 ? this.pop / 0.25 : 0;
-    R(ctx, S.x - 1, S.y - 1, S.w + 2, S.h + 2, '#14100c'); R(ctx, S.x, S.y, S.w, S.h, '#7d8388'); R(ctx, S.x + 1, S.y + 1, S.w - 2, S.h - 2, '#2b2118'); R(ctx, S.x + 2, S.y + 2, S.w - 4, S.h - 4, '#efe4c6');
-    R(ctx, S.x + 1, S.y + 1, S.w - 2, 1, '#b3b9bd'); R(ctx, S.x + 2, S.y + S.h - 4, S.w - 4, 2, '#b8a77f');
-    for (const [b, d] of [[CR_L, 1], [CR_R, -1]]) {
-      const hot = !touchMode && inRect(b, mouse.x, mouse.y);
-      R(ctx, b.x, b.y, b.w, b.h, '#2a1608'); R(ctx, b.x + 1, b.y + 1, b.w - 2, b.h - 2, hot ? '#e08a4a' : '#c98750'); R(ctx, b.x + 1, b.y + 1, b.w - 2, 2, '#e4b184'); R(ctx, b.x + 1, b.y + b.h - 3, b.w - 2, 2, '#8a5a35');
-      ctx.fillStyle = '#3a1c0a'; const cx = b.x + b.w / 2, cy = b.y + b.h / 2; ctx.beginPath(); ctx.moveTo(cx - d * 4, cy); ctx.lineTo(cx + d * 3, cy - 5); ctx.lineTo(cx + d * 3, cy + 5); ctx.closePath(); ctx.fill();
-    }
+    const art = fitImage(heroSelImg); this.art = art;
+    if (!art) { ctx.drawImage(selBackdrop2(), 0, 0); txt('SELECT HERO — اختر البطل', W / 2, 17, { size: 14, bold: true, align: 'center', color: '#f2e3b0' }); }
+    else ctx.drawImage(art, 0, 0);
+    const cur = this.cur(), ck = SEL_HEROES.indexOf(cur), so = this.sl * 28;
+    this.cfCard('l', this.nb(-1), so); this.cfCard('r', this.nb(1), so); this.cfCard('c', cur, so);
+    // 1P / 2P tag on the featured frame
+    const p2 = this.sel === 2;
+    if (art && (p2 || Net.live)) { artPatch(art, 226, 64, 28, 14, 228, 66); R(ctx, 226, 64, 28, 14, p2 ? '#1c4a6e' : '#5a3a14'); R(ctx, 227, 65, 26, 12, p2 ? '#3a8fc9' : '#c98a3a'); txt(`${this.sel}P`, 240, 64, { size: 11, bold: true, align: 'center', color: '#fff0c8' }); }
+    if (Game.mode === 'coop') { const o = this.sel === 1 ? Game.hero2 : Game.hero, side = o === this.nb(-1) ? 'l' : o === this.nb(1) ? 'r' : null; if (side) { const G = CF[side]; R(ctx, G.win[0] + 2, G.win[1] + 2, 17, 10, '#0e2236'); txt(this.sel === 1 ? '2P' : '1P', G.win[0] + 10, G.win[1] + 2, { size: 8, bold: true, align: 'center', color: '#7fd0ff' }); } }
+    // pips in the baked track (the track keeps its art, only the dots are live)
+    if (art) artPatch(art, 204, 249, 74, 12, 205, 254);
     for (let k = 0; k < SEL_HEROES.length; k++) {
-      const px = CR_PIPS.x + k * 9, on = k === ck, bl = this.blocked(SEL_HEROES[k]);
-      R(ctx, px, CR_PIPS.y, 8, 8, '#2b1a0e'); R(ctx, px + 1, CR_PIPS.y + 1, 6, 6, on ? TERRA : bl ? '#3a332b' : '#8d7a58');
-      if (on) { ctx.strokeStyle = '#2b1a0e'; ctx.strokeRect(px - 1.5, CR_PIPS.y - 1.5, 11, 11); }
+      const px = CF_PIPS.x + 2 + k * CF_PIPS.p, on = k === ck, bl = this.blocked(SEL_HEROES[k]);
+      R(ctx, Math.round(px), 253, on ? 8 : 6, 4, on ? '#7a4a12' : '#14100c'); R(ctx, Math.round(px) + 1, 254, on ? 6 : 4, 2, on ? '#ffc14d' : bl ? '#3a332b' : '#6e6a58');
     }
-    txt(`${ck + 1}/${SEL_HEROES.length}`, 170, S.y + 5, { size: 6, bold: true, color: '#5c4a33', shadow: false });
-    txt(role.ar, 222, S.y + 0 - Math.round(pop * 2), { size: 9, bold: true, align: 'center', color: '#1f150c', shadow: false, maxW: 84 });
-    txt(role.roleEn, 222, S.y + 10, { size: 5, bold: true, align: 'center', color: '#5c4a33', shadow: false, maxW: 84 });
-    heroStats(cur, 0).forEach(([n, v, col], j) => {
-      const bx = 272 + j * 38;
-      txt(n, bx, S.y + 6, { size: 5, bold: true, color: '#3d2e1f', shadow: false });
-      R(ctx, bx + 11, S.y + 5, 22, 8, '#2b2118');
-      for (let s2 = 0; s2 < 4; s2++) R(ctx, bx + 12 + s2 * 5, S.y + 6, 4, 6, s2 < Math.round(v * 4) ? col : '#554a3c');
-    });
-    // back / start
-    R(ctx, SEL_BACK.x, SEL_BACK.y, SEL_BACK.w, SEL_BACK.h, '#1f1a16'); R(ctx, SEL_BACK.x + 1, SEL_BACK.y + 1, SEL_BACK.w - 2, SEL_BACK.h - 2, '#5c4a3a'); txt('◀ BACK', SEL_BACK.x + SEL_BACK.w / 2, SEL_BACK.y + 4, { size: 8, align: 'center' });
-    const on = Math.floor(this.t * 2.5) % 2 === 0, lab = Net.live ? (Net.rdy[this.sel] ? 'READY ✓' : 'READY ▶') : Game.mode === 'coop' && this.sel === 1 ? 'NEXT ▶' : 'START ▶';
-    R(ctx, SEL_START.x, SEL_START.y, SEL_START.w, SEL_START.h, '#2a140b'); R(ctx, SEL_START.x + 1, SEL_START.y + 1, SEL_START.w - 2, SEL_START.h - 2, on ? TERRA : '#8a4526');
-    txt(lab, SEL_START.x + SEL_START.w / 2, SEL_START.y + 3, { size: 9, bold: true, align: 'center', color: '#fff0c8' });
-    if (Game.mode === 'coop') txt(`${this.sel}P`, 66, SEL_BACK.y + 3, { size: 9, bold: true, color: this.sel === 2 ? (Net.live ? NETC.p2 : '#7fd0ff') : '#ffa04d' });
+    for (const b of [CF_L, CF_R]) if (!touchMode && inRect(b, mouse.x, mouse.y)) { ctx.strokeStyle = '#ffe27a'; ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); }
+    // START label reflects the co-op / online flow
+    const lab = Net.live ? (Net.rdy[this.sel] ? 'READY ✓' : 'READY ▶') : Game.mode === 'coop' && this.sel === 1 ? 'NEXT ▶' : null;
+    if (lab && art) { artPatch(art, 418, 241, 40, 17, 420, 243); txt(lab, 438, 244, { size: 8, bold: true, align: 'center', color: '#fff0c8', maxW: 38 }); }
+    if (Game.mode === 'coop') txt(`${this.sel}P`, 82, 245, { size: 10, bold: true, color: this.sel === 2 ? (Net.live ? NETC.p2 : '#7fd0ff') : '#ffa04d' });
+    if (!touchMode && Math.floor(this.t * 2.5) % 2 === 0 && art) { ctx.strokeStyle = 'rgba(255,226,122,0.55)'; ctx.strokeRect(CF_START.x + 3.5, CF_START.y + 3.5, CF_START.w - 7, CF_START.h - 7); }
   },
 };
 cv.addEventListener('wheel', e => {
@@ -1354,83 +1569,103 @@ function drawSkyline(ox, base, col, seed) {
 }
 
 // ---------------------------------------------------------------- MAP
+// pin-head sockets on mission_map2.jpg (480x270 space): each pin's tip sits on its circular socket pad
+const stageWaypoints = { '1-1': [61, 179], '1-2': [102, 224], '1-3': [48, 116], '1-4': [217, 197], '1-5': [230, 127], '1-7': [329, 224], '1-6': [140, 149], '1-8': [417, 110] };
+const MAP_BACK = [7, 246, 39, 18], MAP_GO = [400, 246, 73, 18];   // the baked BACK / START MISSION buttons
+const MAP_BOSS = { '1-6': 1, '1-8': 1 };
+// ---- map pin sprite sheet (assets/ui/map_pins.png, white keyed): lock · open · hover · pressed · star · medal · skull · chevrons · target ring · 1P flag
+const pinSheet = optImg('assets/ui/map_pins.png');
+const PIN = { lock: [227, 35, 347, 202], open: [483, 43, 604, 202], hover: [726, 32, 874, 209], press: [982, 40, 1131, 206], star: [227, 227, 348, 387], starH: [459, 217, 629, 387], starP: [715, 233, 886, 389], medal: [996, 226, 1118, 386], skull: [210, 398, 364, 574], skullH: [462, 401, 625, 574], skullP: [722, 423, 878, 577], skullD: [992, 392, 1125, 574], chev: [212, 628, 321, 699], chevG: [370, 619, 487, 708], ring: [520, 596, 655, 730], flag: [704, 596, 816, 728] };
+const pinCache = {};
+function pinSpr(k, sc) {
+  const key = k + '@' + sc; if (pinCache[key]) return pinCache[key]; if (!pinSheet.ok) return null;
+  const b = PIN[k], w = b[2] - b[0], h = b[3] - b[1], [c, g] = mk(Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)));
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(pinSheet, b[0], b[1], w, h, 0, 0, c.width, c.height); return pinCache[key] = c;
+}
+function medals() { try { return JSON.parse(localStorage.getItem('arka_medals') || '[]'); } catch (_) { return []; } }
 SCENES.MAP = {
   enter() {
-    this.t = 0; uiReset();
+    this.t = 0; uiReset(); this.sel = null; this.down = null;   // nothing selected until the player picks a pin
+    uiAdd({ x: 232, y: 128, w: 16, h: 16, hidden: true, nofocus: true, enabled: false, custom: true, action() { } });   // neutral start focus
     STAGES.forEach(st => {
-      const unlocked = Game.unlocked.includes(st.id);
-      const b = uiAdd({ x: st.pos[0] - 9, y: st.pos[1] - 9, w: 18, h: 18, custom: true, st, action: () => this.pressNode(st) });
-      if (st.id === Game.stageId) UI.focus = UI.buttons.length - 1;
-      b.unlocked = unlocked;
+      const wp = stageWaypoints[st.id] || st.pos;
+      uiAdd({ x: wp[0] - 13, y: wp[1] - 30, w: 26, h: 36, custom: true, st, wp, action: () => this.pressNode(st) });
     });
-    this.deploy = uiAdd({ x: 312, y: 241, w: 148, h: 17, label: 'DEPLOY ▶', action: () => this.doDeploy() });
-    uiAdd({ x: 8, y: 246, w: 60, h: 16, label: '◀ BACK', action: () => go('TITLE') });
-    this.sel = stageById(Game.stageId) || STAGES[0];
+    this.deploy = uiAdd({ x: MAP_GO[0], y: MAP_GO[1], w: MAP_GO[2], h: MAP_GO[3], custom: true, action: () => this.doDeploy() });
+    this.back = uiAdd({ x: MAP_BACK[0], y: MAP_BACK[1], w: MAP_BACK[2], h: MAP_BACK[3], custom: true, action: () => go('TITLE') });
+    this.chg = uiAdd({ x: 8, y: 8, w: 84, h: 15, custom: true, hidden: !Game.locked, nofocus: !Game.locked, action: () => { Game.locked = false; go('SQUAD'); } });
+    this.deploy.enabled = false; UI.focus = 0;
   },
-  pressNode(st) { if (this.sel === st && this.canPlay(st)) this.doDeploy(); else this.sel = st; },
-  canPlay(st) { return st.play && Game.unlocked.includes(st.id); },
-  doDeploy() { if (!this.canPlay(this.sel)) { Snd.hit(); return; } Game.stageId = this.sel.id; go('SQUAD'); },
+  pressNode(st) { if (this.sel === st && this.canPlay(st)) this.doDeploy(); else { this.sel = st; Snd.blip(); } },
+  canPlay(st) { return !!st && st.play && Game.unlocked.includes(st.id); },
+  // the chosen hero is locked in after START on SELECT HERO: later stages go straight into the mission
+  doDeploy() { if (!this.canPlay(this.sel)) { Snd.hit(); return; } Game.stageId = this.sel.id; if (Game.locked && Game.mode === 'solo' && !Net.live) startStage(); else go('SQUAD'); },
+  active() { return this.sel || STAGES.find(s => s.play && Game.unlocked.includes(s.id) && !Game.completed.includes(s.id)) || null; },
   update(dt) {
     this.t += dt;
     const f = UI.buttons[UI.focus]; if (f && f.st) this.sel = f.st;
     this.deploy.enabled = this.canPlay(this.sel);
+    this.down = mouse.down && !touchMode ? (UI.buttons.find(b => b.st && inRect(b, mouse.x, mouse.y)) || {}).st || null : null;
     if (menuInput().back) go('TITLE');
     uiUpdate();
   },
+  pinKey(st) {
+    const unlocked = st.play && Game.unlocked.includes(st.id), done = Game.completed.includes(st.id), boss = MAP_BOSS[st.id], sel = this.sel === st, hot = !touchMode && UI.buttons.some(b => b.st === st && inRect(b, mouse.x, mouse.y)), dn = this.down === st;
+    if (!unlocked) return 'lock';
+    if (done) return boss ? 'skullD' : dn ? 'starP' : (sel || hot) ? 'starH' : medals().includes(st.id) ? 'medal' : 'star';
+    if (boss) return dn ? 'skullP' : (sel || hot) ? 'skullH' : 'skull';
+    return dn ? 'press' : (sel || hot) ? 'hover' : 'open';
+  },
   draw() {
-    const art = fitImage(mapImg);
-    if (art) ctx.drawImage(art, 0, 0);
+    const art = fitImage(mapImg), SC = 0.16, t = this.t;
+    if (art) { ctx.drawImage(art, 0, 0); Sky.clouds(ctx, 0, 0.16, 18, 214); }   // soft cloud cover drifting over the map
     else {
-    R(ctx, 0, 0, W, H, '#8c7347');
-    ctx.fillStyle = '#7a6440'; ctx.beginPath(); [[60, 200], [130, 130], [210, 100], [300, 120], [380, 70], [440, 60], [450, 110], [360, 170], [260, 190], [150, 220]].forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.fill();
-    ctx.strokeStyle = '#336f99'; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(20, 0); ctx.bezierCurveTo(44, 70, 18, 150, 40, 270); ctx.stroke();
-    ctx.strokeStyle = '#4d8cb3'; ctx.lineWidth = 3; ctx.stroke();
-    for (let i = 0; i < 40; i++) { const x = (i * 97) % 470 + 60, y = (i * 53) % 200 + 40; R(ctx, x, y, 3, 3, '#6b5636'); }
-    ctx.strokeStyle = '#33200d'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); STAGES.forEach((s, i) => i ? ctx.lineTo(s.pos[0], s.pos[1]) : ctx.moveTo(s.pos[0], s.pos[1])); ctx.stroke(); ctx.setLineDash([]);
-    txt('CAIRO  —  القاهرة', 8, 6, { size: 14, color: '#ffe0a0', bold: true });
+      R(ctx, 0, 0, W, H, '#8c7347');
+      txt('MISSION MAP  —  خريطة العمليات', W / 2, 8, { size: 12, color: '#ffe0a0', bold: true, align: 'center' });
     }
-    if (art) {   // live boss tag over the baked 1-1 callout (boss is المارشال برعي)
-      const b1 = STAGES[0]; R(ctx, 52, 148, 58, 26, '#2a1d14'); R(ctx, 53, 149, 56, 24, '#f4ecd8');
-      txt('BOSS:', 81, 150, { size: 6, bold: true, align: 'center', color: '#b5532f', shadow: false }); txt(b1.boss, 81, 159, { size: 8, bold: true, align: 'center', color: '#1f150c', shadow: false, maxW: 52 });
-    }
-    UI.buttons.forEach((b, i) => {
-      if (!b.st) return;
-      const st = b.st, c = [st.pos[0], st.pos[1]], f = i === UI.focus;
-      const unlocked = Game.unlocked.includes(st.id), done = Game.completed.includes(st.id);
-      if (f) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(c[0], c[1], 11 + Math.sin(this.t * 8), 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1; }
-      if (art && st.id === '1-6') {   // keep the castle art; only repaint its padlock badge
-        const bx = 389, by = 94; disc(ctx, bx, by, 6, '#120d08'); disc(ctx, bx, by, 5, done ? '#59cc59' : unlocked ? '#d9a633' : '#59544d');
-        if (!unlocked) { R(ctx, bx - 2, by - 1, 4, 4, '#d9d9d9'); ctx.strokeStyle = '#d9d9d9'; ctx.beginPath(); ctx.arc(bx, by - 1, 1.6, Math.PI, Math.PI * 2); ctx.stroke(); }
-        return;
-      }
-      disc(ctx, c[0], c[1], 8, '#120d08');
-      disc(ctx, c[0], c[1], 7, done ? '#59cc59' : unlocked ? '#d9a633' : '#59544d');
-      if (!unlocked || !st.play) {
-        ctx.strokeStyle = '#d9d9d9'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(c[0], c[1] - 1.5, 2.2, Math.PI, Math.PI * 2); ctx.stroke();
-        R(ctx, c[0] - 3, c[1] - 1, 6, 5, '#d9d9d9'); R(ctx, c[0], c[1] + 1, 1, 2, '#222');
-      }
-      if (!art) txt(st.id, c[0], c[1] - 20, { size: 8, align: 'center', color: '#fff2cc' });
+    // route chevrons between consecutive stages (green once the route is open)
+    STAGES.forEach((s, i) => {
+      const n = STAGES[i + 1]; if (!n) return;
+      const a = stageWaypoints[s.id], b = stageWaypoints[n.id]; if (!a || !b) return;
+      const open = Game.unlocked.includes(n.id) && n.play, spr = pinSpr(open ? 'chevG' : 'chev', 0.12); if (!spr) return;
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), mx = (a[0] + b[0]) / 2 + Math.cos(ang) * Math.sin(t * 3 + i) * 2, my = (a[1] + b[1]) / 2 + Math.sin(ang) * Math.sin(t * 3 + i) * 2 - 2;
+      ctx.save(); ctx.translate(Math.round(mx), Math.round(my)); ctx.rotate(ang); ctx.globalAlpha = open ? 1 : 0.7; ctx.drawImage(spr, -spr.width / 2, -spr.height / 2); ctx.restore();
     });
-    const s = this.sel, unlocked = Game.unlocked.includes(s.id);
-    const status = !s.play ? 'COMING SOON  قريباً' : Game.completed.includes(s.id) ? 'CLEARED ✓' : unlocked ? 'READY' : 'LOCKED';
-    if (art) {
-      const X = 303, Y = 182, PW = 168, PH = 80;
-      R(ctx, X - 1, Y - 1, PW + 2, PH + 2, '#3a2a1c'); R(ctx, X, Y, PW, PH, '#8a8f93'); R(ctx, X + 2, Y + 2, PW - 4, PH - 4, '#F4EFE6');
-      for (const [bx, by] of [[X + 1, Y + 1], [X + PW - 4, Y + 1], [X + 1, Y + PH - 4], [X + PW - 4, Y + PH - 4]]) R(ctx, bx, by, 3, 3, '#4a4f54');
-      txt('خريطة القاهرة', X + PW / 2, Y + 4, { size: 7, bold: true, align: 'center', color: '#6b5a44', shadow: false });
-      txt(`STAGE ${s.id}: ${s.ar}`, X + PW - 8, Y + 15, { size: 9, bold: true, align: 'right', color: '#1f150c', shadow: false, maxW: PW - 16 });
-      txt(`(${s.en})`, X + PW - 8, Y + 27, { size: 7, align: 'right', color: '#5c4a33', shadow: false, maxW: PW - 16 });
-      txt(`BOSS: ${s.boss}`, X + PW - 8, Y + 38, { size: 8, bold: true, align: 'right', color: '#b5532f', shadow: false, maxW: PW - 16 });
-      txt(status, X + 8, Y + 38, { size: 7, bold: true, color: !s.play || !unlocked ? '#b5332a' : '#2f7a2f', shadow: false });
-    } else {
-      panel(324, 150, 152, 112);
-      txt(`STAGE ${s.id}`, 332, 155, { color: '#ffcc4d' });
-      txt(s.ar, 468, 168, { size: 14, align: 'right', bold: true });
-      txt(s.en, 332, 189, { size: 8, color: '#bfa680' });
-      txt(`BOSS: ${s.boss}`, 468, 201, { size: 10, align: 'right', color: '#ff7359' });
-      txt(status, 332, 218, { size: 8, color: !s.play || !unlocked ? '#ff6659' : '#80ff80' });
+    // target ring on the picked socket
+    const act = this.active();
+    if (this.sel) { const wp = stageWaypoints[this.sel.id], rg = pinSpr('ring', 0.13); if (rg) { ctx.save(); ctx.translate(wp[0], wp[1]); ctx.rotate(t * 0.9); ctx.globalAlpha = 0.8 + 0.2 * Math.sin(t * 6); ctx.drawImage(rg, -rg.width / 2, -rg.height / 2); ctx.restore(); } }
+    // pins (back to front)
+    [...STAGES].sort((p, q) => (stageWaypoints[p.id] || [0, 0])[1] - (stageWaypoints[q.id] || [0, 0])[1]).forEach(st => {
+      const wp = stageWaypoints[st.id]; if (!wp) return;
+      const k = this.pinKey(st), spr = pinSpr(k, SC);
+      if (spr) { const lift = (k === 'hover' || k === 'skullH' || k === 'starH') ? Math.round(Math.sin(t * 6) * 1.2) - 1 : 0; ctx.drawImage(spr, Math.round(wp[0] - spr.width / 2), Math.round(wp[1] + 3 - spr.height + lift)); }
+      else { disc(ctx, wp[0], wp[1] - 8, 6, '#c8412e'); txt(st.id, wp[0], wp[1] - 22, { size: 7, align: 'center', color: '#fff2cc' }); }
+    });
+    // 1P flag floats above the active stage
+    if (act && stageWaypoints[act.id]) { const wp = stageWaypoints[act.id], fl = pinSpr('flag', 0.15); if (fl) ctx.drawImage(fl, Math.round(wp[0] + 5), Math.round(wp[1] - 38 - fl.height * 0.2 + Math.sin(t * 3) * 1.5)); }
+    // bottom banner: title of the picked stage (over the baked SELECT TARGET ZONE plate)
+    const s = this.sel, X = 150, Y = 248, PW = 180, PH = 19;
+    if (s) {
+      R(ctx, X - 1, Y - 1, PW + 2, PH + 2, '#14170e'); R(ctx, X, Y, PW, PH, '#2d3524'); R(ctx, X, Y, PW, 1, '#6b6a47');
+      const unlocked = Game.unlocked.includes(s.id), status = !s.play ? 'COMING SOON' : Game.completed.includes(s.id) ? 'CLEARED ✓' : unlocked ? 'READY' : 'LOCKED';
+      txt(s.ar, X + PW - 5, Y + 1, { size: 8.5, bold: true, align: 'right', color: '#ffe9a8', shadow: false, maxW: 100 });
+      txt(`${s.id} · ${s.en}`, X + 5, Y + 2, { size: 6.5, bold: true, color: '#f2e6c8', shadow: false, maxW: 76 });
+      txt(`BOSS: ${s.boss}`, X + PW - 5, Y + 11, { size: 6, align: 'right', color: '#e0a070', shadow: false, maxW: 100 });
+      txt(status, X + 5, Y + 11, { size: 6.5, bold: true, color: !s.play || !unlocked ? '#ff8a70' : '#9ad84a', shadow: false });
     }
-    uiDraw();
+    // baked START MISSION dims until a playable stage is selected; focus outlines on the baked buttons
+    if (!this.deploy.enabled) R(ctx, MAP_GO[0] + 1, MAP_GO[1] + 1, MAP_GO[2] - 2, MAP_GO[3] - 2, 'rgba(20,14,8,0.55)');
+    UI.buttons.forEach((b, i) => {
+      if (i !== UI.focus || (b !== this.deploy && b !== this.back)) return;
+      ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 1.5; ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); ctx.lineWidth = 1;
+    });
+    // CHANGE HERO (only once a hero is locked in) + the current 1P
+    if (Game.locked) {
+      const ch = this.chg, st = uiState(ch, true, UI.buttons[UI.focus] === ch, false);
+      if (!uiBtn(ch, st)) R(ctx, ch.x, ch.y, ch.w, ch.h, '#4a5238');
+      txt('◀ CHANGE HERO', ch.x + ch.w / 2, ch.y + 4, { size: 7, bold: true, align: 'center', color: st === 'gold' ? '#33210a' : '#f2e6c8', shadow: false });
+      const ro = ROLES[Game.hero]; if (ro) txt(`1P · ${ro.en}`, 10, 26, { size: 7, bold: true, color: '#fff2cc', maxW: 100 });
+    }
   },
 };
 
@@ -1467,7 +1702,7 @@ SCENES.LOADING = {
     } else {
       R(ctx, 0, 0, W, H, '#3a4234'); R(ctx, 4, 4, W - 8, H - 8, '#5f6b58'); R(ctx, 8, 8, W - 16, H - 16, '#2a2f26');
       R(ctx, 26, 46, W - 52, 192, '#e8dcc0'); ctx.save(); ctx.beginPath(); ctx.rect(30, 50, W - 60, 184); ctx.clip();
-      const BG = SPR.bgv, pv = BG && (st.id === '1-6' ? BG.hwTop : BG.alleySide), thm = (SIDE_CFG[st.id] || {}).theme;
+      const BG = SPR.bgv, pv = BG && (st.id === '1-6' ? BG.hwTop : BG.alleySide), thm = (SIDE_CFG[st.id] || SIDE_CFG[STAGE_ALIAS[st.id]] || {}).theme;
       if (st.id === '1-6') { ctx.translate(0, -8); drawChaseBG(this.t, this.t * 220, 0); drawPickupTruck(this.t, false); ctx.translate(0, 8); }
       else if (thm) drawThemeBG(thm, 300 + this.t * 30, 0);
       else if (pv) { const sc = Math.max((W - 60) / pv.width, 184 / pv.height); ctx.drawImage(pv, Math.round(240 - pv.width * sc / 2), 50, Math.round(pv.width * sc), Math.round(pv.height * sc)); }
@@ -1547,7 +1782,7 @@ function sideInput(pid = 1) {
 // fall inside its (row, col) cell, scaled ONCE with a uniform factor per entity (cell aspect ratio is never touched),
 // alpha-thresholded for crisp pixels and then blitted 1:1 with imageSmoothingEnabled = false.
 // heroes_2.jpg is NOT a clean 4x3 grid (8 / 6 / 6 figures per row) so its figures are addressed by explicit rects.
-const NS_FILES = { h1: 'assets/sprites/heroes_1.jpg', h2: 'assets/sprites/heroes_2.jpg', npc: 'assets/sprites/npcs.jpg', boss: 'assets/sprites/bosses.jpg', veh: 'assets/sprites/vehicles.jpg', obs: 'assets/sprites/obstacles.jpg', wpn: 'assets/sprites/weapons.png' };
+const NS_FILES = { h1: 'assets/sprites/heroes_1.jpg', h2: 'assets/sprites/heroes_2.jpg', npc: 'assets/sprites/npcs.jpg', boss: 'assets/sprites/bosses.jpg', veh: 'assets/sprites/vehicles.jpg', obs: 'assets/sprites/obstacles.jpg', wpn: 'assets/sprites/weapons.png', tuk: 'assets/sprites/tuktuk.png', ufo: 'assets/sprites/ufo.png', air: 'assets/sprites/bomber.png' };
 const NS = { img: {}, art: null, failed: false, tries: 0 };
 for (const k in NS_FILES) NS.img[k] = optImg(NS_FILES[k]);
 
@@ -1596,12 +1831,12 @@ function nsKeySheet(img) {
 }
 
 // (row, col) cell or explicit [x0, y0, x1, y1] rect -> sheet pixels
-function nsRect(K, r) { const R4 = K.rows || 3; return r.length === 2 ? [r[1] * K.w / 4, r[0] * K.h / R4, (r[1] + 1) * K.w / 4, (r[0] + 1) * K.h / R4] : r; }
+function nsRect(K, r) { const R4 = K.rows || 3, C4 = K.cols || 4; return r.length === 2 ? [r[1] * K.w / C4, r[0] * K.h / R4, (r[1] + 1) * K.w / C4, (r[0] + 1) * K.h / R4] : r; }
 function nsCut(K, rect) {
-  const sel = new Uint8Array(K.comps.length + 2 + 4096); let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, any = 0;
+  const sel = new Uint8Array(K.comps.length + 2 + 4096); let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, any = 0, big = null;
   for (const c of K.comps) {
     const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2;
-    if (cx >= rect[0] && cx < rect[2] && cy >= rect[1] && cy < rect[3]) { sel[c.id] = 1; any = 1; x0 = Math.min(x0, c.x0); y0 = Math.min(y0, c.y0); x1 = Math.max(x1, c.x1); y1 = Math.max(y1, c.y1); }
+    if (cx >= rect[0] && cx < rect[2] && cy >= rect[1] && cy < rect[3]) { if (!big || c.n > big.n) big = c; sel[c.id] = 1; any = 1; x0 = Math.min(x0, c.x0); y0 = Math.min(y0, c.y0); x1 = Math.max(x1, c.x1); y1 = Math.max(y1, c.y1); }
   }
   if (!any) throw new Error('empty sprite cell ' + rect.join(','));
   x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(K.w, x1); y1 = Math.min(K.h, y1);
@@ -1616,7 +1851,7 @@ function nsCut(K, rect) {
   // foot anchor = centre of the lowest quarter of the figure (stable against weapons / flash / dust sticking out)
   const od = cg.getImageData(0, 0, cw, ch).data; let lo = cw, hi = 0; const y0f = Math.floor(ch * 0.75);
   for (let y = y0f; y < ch; y++) for (let x = 0; x < cw; x++) if (od[(y * cw + x) * 4 + 3]) { if (x < lo) lo = x; if (x > hi) hi = x; }
-  return { c, w: cw, h: ch, ax: hi >= lo ? (lo + hi) / 2 : cw / 2 };
+  return { c, w: cw, h: ch, ax: hi >= lo ? (lo + hi) / 2 : cw / 2, body: { cx: (big.x0 + big.x1) / 2 - (x0 + bx0), bot: big.y1 - (y0 + by0), cy: (big.y0 + big.y1) / 2 - (y0 + by0), w: big.x1 - big.x0 } };   // body = biggest piece of the cell (the vehicle itself, not its smoke / flames)
 }
 function nsScale(src, k) {
   let w = src.width, h = src.height, cur = src; const tw = Math.max(1, Math.round(w * k)), th = Math.max(1, Math.round(h * k));
@@ -1701,6 +1936,28 @@ const NS_DEF = {
   },
 };
 // destructible cover, 4 states each: intact -> damaged -> breaking -> rubble.  Sized against the hero: crates / barrels 0.65x, sandbags / barricades 0.75x
+// ---- anchored sprites (vehicles / aircraft): every pose is placed by its BODY (the biggest piece of the cell), so flames, smoke and beams never make the vehicle jump between poses
+function nsEntityA(K, spec) {
+  const raw = {}; for (const n in spec.f) raw[n] = nsCut(K, nsRect(K, spec.f[n]));
+  const k = spec.w / raw[spec.ref].body.w, out = { k };
+  for (const n in raw) { const r = raw[n], s = nsScale(r.c, k); out[n] = { c: s, w: s.width, h: s.height, ax: r.body.cx * k, ay: r.body.bot * k, cy: r.body.cy * k, bw: r.body.w * k }; }
+  return out;
+}
+// mode 'foot': (x, y) = middle of the wheels on the ground · mode 'mid': (x, y) = centre of the body
+function nsDrawA(fr, x, y, facing, o = {}) {
+  if (!fr) return; const mode = o.mode || 'foot';
+  ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(x + (o.dx || 0)), Math.round(y + (o.dy || 0)));
+  if (o.rot) ctx.rotate(o.rot);
+  ctx.scale((facing < 0 ? -1 : 1) * (o.sx || 1), o.sy || 1);
+  if (o.a != null && o.a < 1) ctx.globalAlpha *= Math.max(0, o.a);
+  ctx.drawImage(fr.c, Math.round(-fr.ax), Math.round(-(mode === 'foot' ? fr.ay : fr.cy)));
+  ctx.restore();
+}
+const NS_DEFA = {
+  tuk: { k: 'tuk', ref: 'idle', w: 56, f: { idle: [0, 0], drive: [0, 1], jump: [0, 2], duck: [0, 3], fire: [1, 0], dmg: [1, 1], crit: [1, 2], wreck: [1, 3] } },
+  ufo: { k: 'ufo', ref: 'scout', w: 38, f: { scout: [0, 0], beam: [0, 1], pyr: [0, 2], orbs: [0, 3], pod: [1, 0], dmg: [1, 1], boom: [1, 2], wreck: [1, 3] } },
+  air: { k: 'air', ref: 'cruise', w: 112, f: { cruise: [0, 0], bomb: [0, 1], dmg: [0, 2], beam: [1, 0], boom: [1, 1], wreck: [1, 2] } },
+};
 const NS_OBS = {
   crate: { row: 0, h: Math.round(NS_HERO_H * 0.65) }, sandbag: { row: 1, h: Math.round(NS_HERO_H * 0.75) },
   barricade: { row: 2, h: Math.round(NS_HERO_H * 0.75) }, barrel: { row: 3, h: Math.round(NS_HERO_H * 0.65) },
@@ -1722,13 +1979,14 @@ function nsBuildWpn(K) {
   return o;
 }
 function nsBuild() {
-  const K = {}; for (const k in NS.img) K[k] = nsKeySheet(NS.img[k]); K.obs.rows = 4; K.wpn.rows = 3;
+  const K = {}; for (const k in NS.img) K[k] = nsKeySheet(NS.img[k]); K.obs.rows = 4; K.wpn.rows = 3; K.tuk.rows = 2; K.ufo.rows = 2; K.air.rows = 2; K.air.cols = 3;
   const A = { K, hero: NS_DEF.hero.map(s => nsEntity(K[s.k], s)), thugs: {}, bosses: {}, veh: {}, card: [], big: [], portrait: [] };
   A.soldier = nsEntity(K.npc, NS_DEF.soldier); A.hostage = nsEntity(K.npc, NS_DEF.hostage); A.sheikh = nsEntity(K.npc, NS_DEF.sheikh); A.thief = nsEntity(K.npc, NS_DEF.thief);
   for (const n in NS_DEF.thugs) A.thugs[n] = nsEntity(K[NS_DEF.thugs[n].k], NS_DEF.thugs[n]);
   for (const n in NS_DEF.bosses) A.bosses[n] = nsEntity(K[NS_DEF.bosses[n].k], NS_DEF.bosses[n]);
   for (const n in NS_DEF.veh) A.veh[n] = nsEntity(K[NS_DEF.veh[n].k], NS_DEF.veh[n]);
   A.obs = nsBuildObs(K["obs"]); A.wpn = nsBuildWpn(K.wpn);
+  for (const n in NS_DEFA) A[n === 'air' ? 'bomber' : n === 'tuk' ? 'tuk2' : n] = nsEntityA(K[NS_DEFA[n].k], NS_DEFA[n]);
   A.hero.forEach((E, i) => {   // UI art: standing frame at card / big size, head crop for portraits
     const st = E.raw.idle || E.raw.victory, kk = h => h / st.h;
     A.card[i] = nsFinish(st, kk(92)).c; A.big[i] = nsFinish(st, kk(62)).c;
@@ -2287,7 +2545,8 @@ function drawThemeBG(id, cam, sx) {
 // ================================================================ PER-STAGE ART — isolated stage configs, sheet slicing, parallax
 // Each stage owns its background, cover props, decor and boss art. Nothing is shared between stages 1 / 2 / 3.
 let currentStage = 1;
-const stageNum = id => parseInt(String(id || '1-1').split('-')[1], 10) || 1;
+const STAGE_ALIAS = { '1-7': '1-2', '1-8': '1-3' };   // Fish Market / Citadel reuse the Friday-Market / Rooftops engines (waves, props, boss)
+const stageNum = id => parseInt(String(STAGE_ALIAS[id] || id || '1-1').split('-')[1], 10) || 1;
 const STAGE_SHEETS = {
   2: {
     img: optImg('stage2_souq_sheet.png'), band: [38, 60, 1268, 222], bandH: GY, scroll: 0.35,
@@ -2437,6 +2696,8 @@ function drawHankShield(b, a) {   // the dragged sheet-metal shield (front guard
 // on foot: stand beside it and press JUMP to climb in · driving: move = steer, FIRE = roof machine-gun (hold up to aim high), SKILL = ram boost, JUMP = bail out.
 // armour soaks every hit meant for the driver; at 0 HP the driver is thrown clear (1.2 s invulnerable), the wreck smoulders and fades — no blast, no extra hazards.
 const TUK = { hp: 120, spd: 118, boostSpd: 300, boostT: 0.6, boostCd: 2.6, rate: 10, dmg: 9 };
+// windscreen clip rect [x,y,w,h] + driver foot position + scale, in vehicle space (x forward, y up from wheels)
+const TUK_WIN = [3, -37, 17, 13, 11, -18, 0.5];
 class SideTuk {
   constructor(x) { Object.assign(this, { x, y: GROUND, f: 1, hp: TUK.hp, max: TUK.hp, drv: 0, st: 'park', vx: 0, fireT: 0, fireCd: 0, boostT: 0, boostCd: 0, inv: 0, mCd: 0, t: 0, dead: 0, gone: false, gate: 0, hintT: 0, flashT: 0, seen: false, _hit: new Set() }); }
   box() { return { x: this.x - 21, y: this.y - 30, w: 42, h: 30 }; }
@@ -2519,16 +2780,35 @@ class SideTuk {
     let a = 1; if (this.st === 'wreck' && this.dead > 2.4) a = clamp(1 - (this.dead - 2.4) / 0.8, 0, 1);
     shadowOval(this.x, GROUND, 24, 3);
     if (!A) return;
-    const hurt = this.st === 'wreck' || this.hp / this.max <= 0.4, fr = hurt ? A.veh.tuk.duck : A.veh.tuk.drive, f = this.f >= 0 ? 1 : -1, o = { a, dy: 1 - bob };
-    if (this.st === 'wreck') { o.rot = f * Math.min(0.2, this.dead * 0.3); o.piv = 6; }
-    else if (this.boostT > 0) { o.rot = -f * 0.07; o.piv = 6; o.dx = -f * 1.5; }
+    const T = A.tuk2, fr0 = this.hp / this.max, f = this.f >= 0 ? 1 : -1, o = { a, dy: 1 - bob };
+    const dh = this.drv && scene && scene.heroes ? scene.heroes.find(h => h.pid === this.drv) : null;
+    let name = 'idle';
+    if (this.st === 'wreck') name = 'wreck';
+    else if (fr0 <= 0.3 && Math.floor(this.t * 6) % 2) name = 'crit';
+    else if (this.fireT > 0.05) name = 'fire';
+    else if (this.boostT > 0) name = 'jump';
+    else if (dh && dh.inp && dh.inp.down) name = 'duck';
+    else if (fr0 <= 0.6 && fr0 > 0.3) name = 'dmg';
+    else if (moving) name = 'drive';
+    else if (fr0 <= 0.3) name = 'dmg';
+    if (this.st === 'wreck') { o.rot = f * Math.min(0.2, this.dead * 0.3); }
+    else if (this.boostT > 0) { o.rot = -f * 0.07; o.dx = -f * 1.5; }
     else if (this.fireT > 0) o.dx = -f * (this.fireT / 0.12) * 1.5;   // gun recoil
     else if (moving) o.rot = Math.sin(this.t * 18) * 0.012;
     else o.sy = 1 + Math.sin(this.t * 6) * 0.012;
     if (this.flashT > 0) ctx.filter = 'brightness(2.2)'; else if (this.inv > 0 && Math.floor(this.inv * 24) % 2) o.a = a * 0.6;
-    nsDraw(fr, this.x, this.y, f, o);
+    nsDrawA(T[name], this.x, this.y, f, o);
     ctx.filter = 'none';
-    if (this.fireT > 0.05 && this.st !== 'wreck') nsFlash(this.x + f * 24, this.y - 24, f, 0, 1.1);
+    // the driver sits in the cab: the hero's own sprite, clipped to the windscreen so the vehicle body stays on top
+    if (dh && this.st !== 'wreck' && name !== 'duck') {
+      const HE = A.hero[dh.role], hf = HE && HE[NS_HF[dh.role].idle];
+      if (hf) {
+        ctx.save(); ctx.translate(Math.round(this.x), Math.round(this.y + o.dy)); ctx.scale(f, 1); if (o.rot) ctx.rotate(o.rot * f);
+        ctx.beginPath(); ctx.rect(TUK_WIN[0], TUK_WIN[1], TUK_WIN[2], TUK_WIN[3]); ctx.clip();
+        nsDraw(hf, TUK_WIN[4], TUK_WIN[5], 1, { sx: TUK_WIN[6], sy: TUK_WIN[6] });
+        ctx.restore();
+      }
+    }
     if (this.boostT > 0) for (let k = 0; k < 3; k++) { const L = 10 + ((this.t * 90 + k * 13) % 14); R(ctx, Math.round(this.x - f * (20 + L)), Math.round(this.y - 8 - k * 7), L, 1, 'rgba(255,255,255,0.55)'); }
     if (this.st === 'wreck') return;
     if (this.drv) {
@@ -2823,7 +3103,7 @@ function softCloud(g, x, y, s, a) {
 function drawSkyLife(art, off, cam, t, sx) {   // everything animated in the sky is painted on a scratch layer, then clipped to the sky mask so it never touches rooftops
   const g = art.og, p = clamp((cam || 0) / ARENA_L, 0, 1); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, AL_SKYH);
   // (second drifting skyline removed: it double-exposed the painted skyline)
-  for (let i = 0; i < 7; i++) { const sp = 3.5 + i * 1.2, span = W + 220, x = ((i * 173 + t * sp - cam * 0.05) % span + span) % span - 110; softCloud(g, Math.round(x), 18 + ((i * 41) % 90), 0.9 + (i % 3) * 0.3, 0.34 + (i % 2) * 0.12); }
+  Sky.clouds(g, cam, 0.85, 4, AL_SKYH);   // pixel clouds, right -> left, three parallax layers (frozen when Sky Animation = STATIC)
   g.fillStyle = `rgba(255,190,110,${(0.32 * p + 0.025 * Math.sin(t * 0.4)).toFixed(3)})`; g.fillRect(0, 0, W, AL_SKYH);   // sky warms toward golden hour as the stage advances
   g.globalCompositeOperation = 'lighter';
   // (sky-layer sun shafts removed: drawAlleyLight already paints them once for the whole screen)
@@ -2906,7 +3186,8 @@ const STAGE_CONFIGS = {
   5: { id: '1-5', name: 'موقف الميكروباص', theme: 'station', bg: bgSheetStage, fg: fgNone, solid: solidStation, crate: { h1: 22, h2: 32, aspect: 2.4 }, boss: 'kabir' },
 };
 function renderStageBackground(g, cam, sx = 0) {
-  const cfg = STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]; cfg.bg(sx, cam);
+  const cfg = STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]; if (cfg.bg !== bgAlley) Sky.clouds(ctx, cam, 0.7, 4, 110);
+  cfg.bg(sx, cam);
   ctx.fillStyle = 'rgba(244,239,230,' + (cfg.veil || 0.16) + ')'; ctx.fillRect(0, 0, W, H);   // cream veil: backdrop sits softer than characters, props and bullets
   ctx.fillStyle = 'rgba(244,239,230,0.07)'; ctx.fillRect(0, GY, W, H - GY);
 }
@@ -3475,7 +3756,7 @@ function applyGrade(sc, dt) {
 SCENES.S11 = {
   gameplay: true, side: true,
   enter() {
-    const C = SIDE_CFG[Game.stageId] || SIDE_CFG['1-1']; this.cfg = C; this.theme = C.theme; currentStage = stageNum(Game.stageId); stageArt(currentStage); vehArt();
+    const C = SIDE_CFG[Game.stageId] || SIDE_CFG[STAGE_ALIAS[Game.stageId]] || SIDE_CFG['1-1']; this.cfg = C; this.theme = C.theme; currentStage = stageNum(Game.stageId); stageArt(currentStage); vehArt();
     FX.reset(); this.lobs = []; this.timers = []; this.markers = []; this.bullets = []; this.enemyLobs = []; this.grenades = []; this.puddles = []; this.pickups = []; this.rollers = [];
     this.t = 0; this.cam = 0; this.camMin = 0; this.camMax = WORLD_W - W; this.finished = false; this.shake = 0; this.rescued = 0; this.score = 0; this.order = 'follow';
     this.heroes = [new SideHero(Game.hero, Game.loadout[Game.hero], 1)];
@@ -4140,6 +4421,157 @@ class ChaseHeli {
     if (this.alive) { bar(x - 30, y - 44, 60, 4, this.hp / this.max, '#e64033'); if (this.state === 'aim' && this.bt < 1.1) txt('!', x - 38, y + 6, { size: 14, align: 'center', bold: true, color: '#ff4d3d' }); }
   }
 }
+// ---- Egyptian UFO squadron (ufo.png): scouts drop a plasma beam, the pyramid saucer fires triple orbs, the pod alien snipes
+class ChaseUfo {
+  constructor(v = 'scout', sup = false) {
+    const hp = { scout: 150, pyr: 380, pod: 110 }[v] || 150;
+    Object.assign(this, { kind: 'ufo', v, sup, x: W + 40, y: 70, tx: 330, ty: 80, team: 1, alive: true, hp, max: hp, anim: rnd(0, 6), flash: 0, deadT: 0, st: 0, state: 'enter', bt: 0, cd: rnd(1.4, 2.4), onGround: false, r: 10, facing: -1, bx: 0, fired: 0 });
+    this.tx = rnd(250, 420); this.ty = rnd(52, 112);
+  }
+  box() { const w = this.v === 'pyr' ? 52 : 40; return { x: this.x - w / 2, y: this.y - 14, w, h: 28 }; }
+  takeDamage(a, team) {
+    if (!this.alive || team === this.team) return; this.hp -= a; this.flash = 0.05;
+    if (this.hp <= 0) { this.alive = false; this.deadT = 0; this.y0 = this.y; FX.boom(this.x, this.y, 16); if (scene) scene.shake = Math.max(scene.shake || 0, 3); }
+  }
+  stunFor() { } slowFor() { } knock() { } heal() { }
+  update(dt, sc) {
+    this.anim += dt; this.st += dt; this.flash = Math.max(0, this.flash - dt);
+    if (!this.alive) {   // spins down, smoking, and slams into the road
+      this.deadT += dt; if (!this.crashed) { this.y = Math.min(this.y0 + this.deadT * this.deadT * 260, 236); this.x -= 60 * dt; if (this.y >= 236) { this.crashed = true; FX.boom(this.x, this.y, 18); } } else this.x -= sc.speed * dt * 0.9;
+      if (Math.random() < dt * 20) FX.add({ k: 'p', x: this.x + rnd(-8, 8), y: this.y - 6, vx: rnd(-25, 10), vy: rnd(-45, -15), col: Math.random() < 0.35 ? '#ff9926' : '#3a3a3a', d: 0.6 });
+      return;
+    }
+    if (this.hp < this.max * 0.4 && Math.random() < dt * 8) FX.add({ k: 'p', x: this.x + rnd(-6, 6), y: this.y - 4, vx: rnd(-20, 5), vy: rnd(-35, -12), col: '#555', d: 0.5 });
+    const h = sc.nearestHero(this.x);
+    if (this.state === 'enter') { this.x += (this.tx - this.x) * Math.min(1, dt * 1.7); this.y += (this.ty - this.y) * Math.min(1, dt * 1.7); if (Math.abs(this.x - this.tx) < 6) { this.state = 'hover'; this.cd = rnd(0.9, 1.6); } return; }
+    if (this.state === 'hover') {
+      const wob = this.v === 'pod' ? 20 : 34; this.x += (this.tx + Math.sin(this.anim * 0.9) * wob - this.x) * Math.min(1, dt * 2.2); this.y += (this.ty + Math.sin(this.anim * 1.7) * 5 - this.y) * Math.min(1, dt * 2.2);
+      this.cd -= dt;
+      if (this.cd <= 0) { this.state = this.v === 'scout' ? 'beamwarn' : 'fire'; this.bt = 0; this.fired = 0; this.bx = clamp(h.x + h.vx * 0.25, 44, 196); if (this.v === 'scout') { sc.markers.push({ x: this.bx, y: TRK.floor, r: 16, t: 0, d: 1.0 }); } }
+      return;
+    }
+    this.bt += dt;
+    if (this.state === 'beamwarn') {   // charging: the column is marked on the truck bed, then it fires straight down and holds
+      this.x += (this.bx + 0 - this.x) * Math.min(1, dt * 1.6);
+      if (this.bt > 1.0) { this.state = 'beam'; this.bt = 0; this.hitDone = {}; Snd.boom(); }
+      return;
+    }
+    if (this.state === 'beam') {
+      for (const hh of sc.heroes) if (hh.alive && Math.abs(hh.x - this.x) < 10 && !this.hitDone[hh.pid]) { this.hitDone[hh.pid] = 1; hurtHero(hh, 9, 0, -90); }
+      if (this.bt > 0.6) { this.state = 'hover'; this.cd = rnd(2.2, 3.4); this.tx = rnd(250, 420); this.ty = rnd(52, 112); }
+      return;
+    }
+    if (this.state === 'fire') {   // pyramid saucer: 3 orbs in a fan · pod: one aimed orb, repeated
+      const n = this.v === 'pyr' ? 2 : 3, gap = this.v === 'pyr' ? 0.5 : 0.35;
+      if (this.fired < n && this.bt > 0.35 + this.fired * gap) { this.fired++; this.orb(sc, h); }
+      if (this.bt > 0.35 + n * gap + 0.3) { this.state = 'hover'; this.cd = this.v === 'pyr' ? rnd(2.4, 3.2) : rnd(1.6, 2.4); this.tx = rnd(250, 420); this.ty = rnd(52, 112); }
+    }
+  }
+  orb(sc, h) {
+    const gx = this.x - 10, gy = this.y + 6, k = this.v === 'pyr' ? 3 : 1, base = Math.atan2(h.y - 18 - gy, h.x - gx);
+    for (let i = 0; i < k; i++) { const a = base + (i - (k - 1) / 2) * 0.2; sc.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * 150, vy: Math.sin(a) * 150, dmg: 7, life: 3, team: 1, pierce: 1, col: '#7dffa0', hit: [] }); }
+    Snd.eshot(); FX.spark(gx, gy, '#9dffb0');
+  }
+  draw() {
+    const A = nsArt(), U = A && A.ufo; if (!U) return;
+    const x = Math.round(this.x), y = Math.round(this.y), v = this.v;
+    let name = v === 'pod' ? 'pod' : v === 'pyr' ? 'pyr' : 'scout', o = { mode: 'mid', dy: Math.round(Math.sin(this.anim * 5) * 1) };
+    if (!this.alive) { name = this.crashed ? 'wreck' : (this.deadT < 0.25 ? 'boom' : 'dmg'); o.rot = this.crashed ? 0 : this.deadT * 6; o.mode = this.crashed ? 'foot' : 'mid'; o.a = this.crashed ? clamp(1 - (this.deadT - 1.2) / 0.5, 0, 1) : 1; if (this.crashed) o.dy = 0; }
+    else {
+      if (this.state === 'beam') name = 'beam'; else if (this.state === 'fire' && v === 'pyr' && this.bt > 0.3) name = 'orbs';
+      else if (this.hp < this.max * 0.4 && v !== 'pod') name = 'dmg';
+      if (this.state === 'beamwarn') o.dx = Math.round(Math.sin(this.bt * 60) * 0.8);
+    }
+    if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (this.state === 'beamwarn') ctx.filter = 'brightness(1.3) saturate(1.4)';
+    nsDrawA(U[name], x, y, 1, o); ctx.filter = 'none';
+    if (this.state === 'beam' && this.alive) {   // the energy column the 'beam' frame is aimed down from
+      const gx = x, top = y + 12, a = 0.55 + Math.sin(this.bt * 60) * 0.2; ctx.save(); ctx.globalAlpha = a; R(ctx, gx - 4, top, 8, TRK.floor - top, '#7dffa0'); R(ctx, gx - 2, top, 4, TRK.floor - top, '#eaffe0'); ctx.restore();
+    }
+    if (this.alive) bar(x - 16, y - 24, 32, 3, this.hp / this.max, '#7dffa0');
+  }
+}
+// ---- Marshal Borai's Pharaonic Eagle Bomber (bomber.png) — the aerial finale of 1-6, after the armoured car is wrecked
+class EagleBomber extends BossBase {
+  constructor() { super({ x: W + 170, y: 74, hp: 1900, nameAr: 'نسر المارشال برعي', bw: 56, bh: 30, baseX: 336, wingT: 2, bombT: 5, beamT: 7, ufoT: 6 }); this.noStun = true; this.facing = -1; this.onGround = false; this.dir = -1; }
+  box() { return { x: this.x - 56, y: this.y - 26, w: 112, h: 52 }; }
+  settle() { }
+  activate() { this.active = true; this.bs = 'enter'; this.bt = 0; Banner.set('BOSS: نسر المارشال برعي — الطيارة الفرعونية!', 2.6); Snd.boom(); }
+  filter(a, sx, sy, blast) { return blast ? a * 0.9 : a * (this.phase >= 3 ? 0.85 : 0.7); }
+  onPhase(p, sc) {
+    if (p === 2) { Banner.set('النسر اتصاب — جنود الفضاء نازلين!', 1.8); this.ufoT = 1.2; this.beamT = 3; }
+    else { Banner.set('النسر بيدخّن — مفيش رجوع!', 1.8); this.bombT = 2; this.ufoT = 4; }
+    FX.boom(this.x, this.y, 24); sc.shake = Math.max(sc.shake, 5);
+  }
+  shoot(sc, h, gx, gy, spd, dmg, col, a0) { const a = a0 != null ? a0 : Math.atan2(h.y - 18 - gy, h.x - gx); sc.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, dmg, life: 2.6, team: 1, pierce: 1, col, hit: [] }); }
+  update(dt, sc) {
+    const ok = this.pre(dt, sc);
+    if (!this.alive) {   // mid-air blast, then the burning wreck falls out of the sky
+      this.vy = 0; if (this.deadT < 0.9 && Math.random() < dt * 16) { FX.boom(this.x + rnd(-48, 48), this.y + rnd(-18, 18), rnd(14, 22)); sc.shake = Math.max(sc.shake, 4); }
+      if (this.deadT > 0.7) { this.y = Math.min(this.y + (40 + (this.deadT - 0.7) * 150) * dt, 214); this.x -= 36 * dt; }
+      if (this.deadT > 0.7 && Math.random() < dt * 22) FX.add({ k: 'p', x: this.x + rnd(-40, 40), y: this.y + rnd(-6, 10), vx: rnd(-25, 10), vy: rnd(-45, -15), col: Math.random() < 0.4 ? '#ff9926' : '#3a3a3a', d: 0.7 });
+      if (!this.crashed && this.y >= 214) { this.crashed = true; FX.boom(this.x, 236, 32); sc.shake = Math.max(sc.shake, 8); }
+      return;
+    }
+    if (!ok) return;
+    this.wingT -= dt; this.bombT -= dt; this.beamT -= dt; this.ufoT -= dt;
+    const h = sc.nearestHero(this.x);
+    if (this.bs === 'enter') { this.x += (this.baseX - this.x) * Math.min(1, dt * 1.5); this.y = 74 + Math.sin(this.anim * 1.4) * 4; if (Math.abs(this.x - this.baseX) < 4) this.setBS('brawl'); return; }
+    if (this.phase >= 3 && Math.random() < dt * 12) FX.add({ k: 'p', x: this.x + rnd(-30, 30), y: this.y + rnd(-6, 8), vx: rnd(-25, 5), vy: rnd(-35, -12), col: '#444', d: 0.55 });
+    if (this.bs === 'wing') {   // twin wing guns: aimed bursts
+      const n = this.phase === 1 ? 5 : 8;
+      while (this.cnt < n && this.bt > 0.5 + this.cnt * 0.13) { this.cnt++; const s = this.cnt % 2 ? 34 : -22; this.shoot(sc, h, this.x + s, this.y + 12, 210, 7, '#ffb347'); Snd.eshot(); FX.spark(this.x + s, this.y + 12, '#ffcc66'); }
+      this.x += (this.baseX + Math.sin(this.anim * 1.4) * 10 - this.x) * Math.min(1, dt * 2); this.y = 74 + Math.sin(this.anim * 1.6) * 4;
+      if (this.bt > 0.5 + n * 0.13 + 0.3) this.setBS('brawl'); return;
+    }
+    if (this.bs === 'bombwarn') {   // banks away, the markers show the carpet
+      if (!this.did) { this.did = true; this.tg = []; const c = clamp(h.x, 60, 170); for (let i = 0; i < 4; i++) { const tx = clamp(c + (i - 1.5) * 40, 44, 192); this.tg.push(tx); sc.markers.push({ x: tx, y: TRK.floor, r: 20, t: 0, d: 1.9 }); } Banner.set('غارة! اتفادى القنابل!', 1.2); }
+      this.x += (440 - this.x) * Math.min(1, dt * 3); this.y += (60 - this.y) * Math.min(1, dt * 3);
+      if (this.bt > 0.9) { this.setBS('bombrun'); this.drop = 0; } return;
+    }
+    if (this.bs === 'bombrun') {   // sweeps right-to-left over the truck, releasing a bomb at each marker
+      this.x -= 300 * dt; this.y += (70 - this.y) * Math.min(1, dt * 4);
+      while (this.drop < this.tg.length && this.x < this.tg[this.drop] + 70) { const tx = this.tg[this.drop++]; sc.enemyLobs.push({ x: this.x - 4, y: this.y + 14, vx: (tx - (this.x - 4)) / 0.62, vy: 0, t: 0, kind: 'rocket' }); Snd.eshot(); }
+      if (this.x < -70) { this.x = W + 140; this.setBS('bombback'); } return;
+    }
+    if (this.bs === 'bombback') { this.x += (this.baseX - this.x) * Math.min(1, dt * 1.6); this.y += (74 - this.y) * Math.min(1, dt * 3); if (Math.abs(this.x - this.baseX) < 6) this.setBS('brawl'); return; }
+    if (this.bs === 'beamwarn') {   // nose charges, a red line shows where the burst will go
+      this.x += (this.baseX - this.x) * Math.min(1, dt * 2); this.y = 74 + Math.sin(this.anim * 1.4) * 3;
+      if (this.bt < 0.05) { this.aim = Math.atan2(h.y - 18 - (this.y + 4), h.x - (this.x - 58)); }
+      if (this.bt > 1.0) { this.setBS('beam'); } return;
+    }
+    if (this.bs === 'beam') {
+      const n = 9; while (this.cnt < n && this.bt > this.cnt * 0.05) { this.cnt++; this.shoot(sc, h, this.x - 60, this.y + 4, 330, 9, '#ff7359', this.aim + rnd(-0.015, 0.015)); }
+      if (this.cnt >= n) { Snd.boom(); sc.shake = Math.max(sc.shake, 3); }
+      if (this.bt > 0.8) this.setBS('brawl'); return;
+    }
+    // idle: hover + choose next attack
+    this.x = this.baseX + Math.sin(this.anim * 0.8) * 24; this.y = 74 + Math.sin(this.anim * 1.4) * 5;
+    const nUfo = sc.enemies.filter(e => e.kind === 'ufo' && e.alive).length;
+    if (this.phase >= 2 && this.ufoT <= 0 && nUfo < 2) { this.ufoT = this.phase >= 3 ? 7 : 9; const k = sc.spawnUfo(Math.random() < 0.5 ? 'scout' : 'pod', true); k.x = this.x - 20; k.y = this.y + 10; FX.text(this.x, this.y + 24, 'مدد فضائي!', '#9dffb0'); return; }
+    if (this.phase >= 2 && this.beamT <= 0) { this.beamT = this.phase >= 3 ? 5.5 : 7.5; this.setBS('beamwarn'); Banner.set('شعاع! اتحرك!', 1); return; }
+    if (this.bombT <= 0) { this.bombT = this.phase >= 3 ? 6.5 : 8.5; this.setBS('bombwarn'); return; }
+    if (this.wingT <= 0) { this.wingT = [0, 3.2, 2.6, 2.2][this.phase]; this.setBS('wing'); }
+  }
+  drawSprite() {
+    const A = nsArt(), B = A && A.bomber; if (!B) return;
+    const x = Math.round(this.x), y = Math.round(this.y), bs = this.bs, bt = this.bt;
+    let name = 'cruise', o = { mode: 'mid' };
+    if (!this.alive) { name = this.deadT < 0.7 ? 'boom' : 'wreck'; if (this.deadT >= 0.7) { o.rot = -Math.min(0.25, (this.deadT - 0.7) * 0.3); if (this.crashed) { o.mode = 'mid'; } } o.a = this.deadT > 2.2 ? clamp(1 - (this.deadT - 2.2) / 0.6, 0, 1) : 1; }
+    else {
+      if (bs === 'wing' && bt > 0.45 && this.cnt < 8) name = 'bomb';
+      else if (bs === 'bombrun') name = 'bomb';
+      else if (bs === 'beam' || (bs === 'beamwarn' && bt > 0.8)) name = 'beam';
+      else if (this.phase >= 2 && (this.phase >= 3 || this.hp < this.max * 0.55)) name = 'dmg';
+      if (bs === 'bombwarn') o.rot = -0.12; else if (bs === 'bombrun') o.rot = 0.04;
+    }
+    if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (bs === 'beamwarn' || bs === 'bombwarn') ctx.filter = 'brightness(1.25) saturate(1.3)';
+    nsDrawA(B[name], x, y, 1, o); ctx.filter = 'none';
+    if (this.alive && bs === 'beamwarn' && this.aim != null) {   // red telegraph line from the nose
+      const gx = x - 60, gy = y + 4, L = 420; ctx.save(); ctx.globalAlpha = 0.35 + 0.35 * Math.sin(bt * 40); ctx.strokeStyle = '#ff4d3d'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + Math.cos(this.aim) * L, gy + Math.sin(this.aim) * L); ctx.stroke(); ctx.restore();
+    }
+  }
+  draw() { this.drawSprite(); }
+}
 let chaseBG = null;
 function buildChaseBG() {
   const far = mk(960, 150), mid = mk(960, 150), brg = mk(960, 56), lion = mk(26, 40), r1 = srand(77), r2 = srand(91);
@@ -4164,6 +4596,7 @@ function drawChaseBG(t, road, sx) {
   if (!chaseBG) buildChaseBG();
   const g = ctx.createLinearGradient(0, 0, 0, 200); g.addColorStop(0, '#5c4a78'); g.addColorStop(0.55, '#c46b43'); g.addColorStop(1, '#f4c78a'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 206);
   disc(ctx, 380, 118, 26, 'rgba(255,225,160,0.55)'); disc(ctx, 380, 118, 18, '#ffe9b0');
+  Sky.clouds(ctx, road, 0.8, 4, 120);
   const tile = (img, par, y) => { const o = -((road * par) % 960); for (let x = Math.floor(o); x < W; x += 960) ctx.drawImage(img, x + sx, y); };
   tile(chaseBG.far, 0.03, 24); tile(chaseBG.mid, 0.08, 38);
   tile(chaseBG.bridge, 0.16, 128);
@@ -4414,8 +4847,10 @@ SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
     at(45, () => this.spawnHeli());
     at(50, () => this.drop('TEA')); at(52, () => { this.spawnMoto('gun'); this.spawnMoto('gun'); });
     at(60, () => this.spawnJeep());
+    at(55, () => { this.spawnUfo('scout'); this.timers.push({ t: 1.2, fn: () => this.spawnUfo('pod', true) }); });
+    at(64, () => this.spawnUfo('pyr'));
     at(67, () => { for (let i = 0; i < 2; i++) this.timers.push({ t: i * 1.1, fn: () => this.spawnMoto('board') }); });
-    this.sched = S; this.bossAt = 74; this.st = 0; this.warned = false;
+    this.sched = S; this.air = false; this.bossAt = 74; this.st = 0; this.warned = false;
     Banner.set('1-6  الطريق الدائري  —  MISSION START!', 2.5); Voice.play('start');
   },
   spawnMoto(mode) {
@@ -4423,6 +4858,7 @@ SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
     e.slot = rnd(60, 160) + (board ? 0 : 140); this.enemies.push(e); return e;
   },
   spawnJeep() { const e = new ChaseJeep(); this.enemies.push(e); Banner.set('جيب بمدفعين من قدام!', 1.4); return e; },
+  spawnUfo(v, sup) { const e = new ChaseUfo(v, sup); this.enemies.push(e); if (!sup) Banner.set('⚠ أطباق فضائية فرعونية! ⚠', 2); return e; },
   spawnHeli() { const e = new ChaseHeli(); this.enemies.push(e); Banner.set('⚠ هليكوبتر العصابة! ⚠', 2.2); return e; },
   spawnLorry(tx, v) { const e = new ChaseLorry(tx, v); this.enemies.push(e); Banner.set('عربية نقل جاية من ورا!', 1.4); return e; },
   drop(type) { this.pickups.push({ x: rndi(60, 120), y: 120, vy: 0, type, t: 0 }); FX.text(90, 110, 'إمداد!', '#80ff80'); },
@@ -4444,6 +4880,9 @@ SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
     for (const e of this.enemies) e.update(dt, this);
     this.enemies = this.enemies.filter(e => e.alive || e.deadT < 1.8);
     this.boss.update(dt, this); this.updateRollers(dt);
+    if (this.bossStarted && !this.air && !this.boss.alive && this.boss.deadT > 2.4) {   // armoured car wrecked → the Marshal takes off in his Eagle Bomber
+      this.air = true; this.boss = new EagleBomber(); this.boss.activate(); this.bossUI.name = 'نسر المارشال برعي'; this.bossUI.phase = 1; Banner.set('المارشال طلع بالطيارة!', 2);
+    }
     if (!this.bossStarted && !this.sched.length && this.timers.length === 0) {
       const live = this.enemies.filter(e => e.alive).length;
       if (this.st > this.bossAt + 14 || (this.st > this.bossAt && live <= 1)) { this.bossStarted = true; this.boss.activate(); this.bossUI.on = true; Snd.boom(); }
@@ -4457,7 +4896,7 @@ SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
     FX.update(dt);
     if (!this.finished) {
       if (!this.heroes.some(x => x.alive)) { this.finished = true; Banner.set('البطل وقع!', 1.5); this.timers.push({ t: 2, fn: () => endStage(this, false) }); }
-      else if (this.bossStarted && !this.boss.alive) { this.finished = true; this.onKill(this.boss, h); Banner.set('المهمة انتهت! — تم تحرير الحارة بالكامل!', 3.4); Voice.play('end'); Snd.fanfare(); for (const e of this.enemies) if (e.alive) e.takeDamage(9999, 0); this.timers.push({ t: 4, fn: () => endStage(this, true) }); }
+      else if (this.bossStarted && this.air && !this.boss.alive) { this.finished = true; this.onKill(this.boss, h); Banner.set('المهمة انتهت! — تم تحرير الحارة بالكامل!', 3.4); Voice.play('end'); Snd.fanfare(); for (const e of this.enemies) if (e.alive) e.takeDamage(9999, 0); this.timers.push({ t: 4, fn: () => endStage(this, true) }); }
     }
   },
   draw() {
@@ -4470,10 +4909,10 @@ SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
     if (this.boss.active || this.boss.alive) this.boss.draw();
     for (const pk of this.pickups) this.drawPickup(pk);
     drawRollers(this);
-    const ds = [...this.enemies.filter(e => e.kind !== 'lorry' && e.kind !== 'moto' && e.kind !== 'heli'), ...this.heroes.slice().reverse()];
+    const ds = [...this.enemies.filter(e => e.kind !== 'lorry' && e.kind !== 'moto' && e.kind !== 'heli' && e.kind !== 'ufo'), ...this.heroes.slice().reverse()];
     for (const e of ds) e.draw();
     for (const e of this.enemies) if (e.kind === 'moto') e.draw();
-    for (const e of this.enemies) if (e.kind === 'heli') e.draw();
+    for (const e of this.enemies) if (e.kind === 'heli' || e.kind === 'ufo') e.draw();
     this.drawProjectiles(SPR.sheet);
     FX.draw();
     ctx.restore();
@@ -4543,6 +4982,7 @@ function endStage(sc, victory) {
   if (sc.rescued != null) { r.rescued = sc.rescued; r.hostages = sc.hostages.length; r.score = sc.score - (sc.lootPts || 0); }
   if (sc.lootTotal) r.loot = { got: sc.lootGot, total: sc.lootTotal, items: Object.assign({}, sc.loot), pts: sc.lootPts };
   r.rank = rankOf(r);
+  r.vehicle = sc.tuk ? ((!sc.tuk.gone && sc.tuk.st !== 'wreck' && sc.tuk.hp > 0) ? 1 : 0) : sc.truck ? (sc.truck.hp / sc.truck.max >= 0.5 ? 1 : 0) : null;   // 1 intact · 0 lost · null no vehicle on this stage
   if (victory && !Game.completed.includes(st.id)) Game.completed.push(st.id);
   save();
   r.hero = Game.hero; r.region = Game.loadout[Game.hero]; r.heroAr = ROLES[Game.hero].ar; r.heroEn = ROLES[Game.hero].en;
@@ -4640,21 +5080,99 @@ SCENES.MISSION_COMPLETE = {
     this.r = Game.result || { victory: true, stageId: Game.stageId, stageAr: '', hero: Game.hero, region: 0, heroAr: '', heroEn: '', score: 0, rescued: 0, hostages: 0, time: 0, par: 0, ammoLeft: 0, bonus: { rescued: 0, time: 0, ammo: 0, special: 0 }, total: 0, rank: 'C' };
     this.next = unlockNextStage();                                   // writes harastorm_save_v1 (unlocked stages)
     this.nextSt = STAGES[STAGES.findIndex(q => q.id === this.r.stageId) + 1] || null;
+    this.calcTally(); this.btn = 1; Game.campScore = (Game.campScore || 0) + (this.r.total || 0);
+    if (this.r.rank === 'S') { try { const m = medals(); if (!m.includes(this.r.stageId)) { m.push(this.r.stageId); localStorage.setItem('arka_medals', JSON.stringify(m)); } } catch (_) { } }
     for (let i = 0; i < 40; i++) this.confetti.push({ x: rnd(0, W), y: rnd(-H, 0), vy: rnd(18, 40), vx: rnd(-8, 8), c: ['#ff5a5a', '#ffd24d', '#5ad2ff', '#7be07b', '#ff9ad2'][i % 5] });
     Snd.fanfare();
   },
-  finish() { if (this.go) return; this.go = true; Snd.ok(); save(); go(this.nextSt ? 'MAP' : 'CREDITS'); },
+  finish() { if (this.go) return; this.go = true; Snd.ok(); save(); if (this.nextSt && this.nextSt.play && Game.unlocked.includes(this.nextSt.id) && !Net.live) { Game.stageId = this.nextSt.id; if (Game.locked && Game.mode === 'solo') startStage(); else go('SQUAD'); } else go(this.nextSt ? 'MAP' : 'CREDITS'); },
+  replay() { if (this.go || Net.live) return; this.go = true; Snd.ok(); Game.stageId = this.r.stageId; startStage(); },
+  calcTally() {   // 16-bit tally: every line is points = count × value; total, rank and best score are derived here
+    const r = this.r, enemies = r.kills || 0, resc = r.rescued || 0, remain = Math.max(0, Math.floor((r.par || 0) - (r.time || 0)));
+    const rows = [
+      { lab: 'ENEMY DEFEATED (الأعداء):', mid: String(enemies), mul: 'x100', pts: enemies * 100 },
+      { lab: 'HOSTAGES RESCUED (الرهائن):', mid: r.hostages ? `${resc} / ${r.hostages}` : '—', mul: 'x2,000', pts: resc * 2000 },
+      { lab: 'VEHICLE BONUS (التوكتوك):', mid: r.vehicle == null ? 'N/A' : r.vehicle ? 'INTACT' : 'LOST', mul: '', pts: r.vehicle ? 5000 : 0 },
+      { lab: 'TIME BONUS (الوقت):', mid: fmtT(remain), mul: '', pts: remain * 100 },
+      { lab: 'BOSSKILL BONUS (المارشال برعي):', mid: r.victory ? 'DEFEATED' : '—', mul: '', pts: r.victory ? 15000 : 0 },
+    ];
+    const total = rows.reduce((a, q) => a + q.pts, 0), allSaved = !r.hostages || resc >= r.hostages;
+    r.tally = rows; r.total = total; r.rank = total >= 38000 && allSaved ? 'S' : total >= 28000 ? 'A' : total >= 18000 ? 'B' : 'C';
+    let best = 0; try { best = +localStorage.getItem('arka_best_score') || 0; } catch (_) { }
+    this.newBest = total > best; if (this.newBest) { try { localStorage.setItem('arka_best_score', String(total)); } catch (_) { } }
+    this.best = Math.max(best, total);
+  },
+  drawTally(art) {
+    const r = this.r, t = this.t, hero = r.hero != null ? r.hero : 0;
+    ctx.drawImage(art, 0, 0);
+    // stage plate
+    const st = stageById(r.stageId); artPatch(art, 168, 52, 146, 11, 170, 58);
+    txt(`STAGE ${r.stageId}: ${st ? st.ar : r.stageAr || ''}  (${st ? st.en : ''})`, 241, 52, { size: 7.5, bold: true, align: 'center', color: '#f3e3b0', shadow: false, maxW: 140 });
+    // hero card
+    const g = ctx.createRadialGradient(110, 140, 8, 110, 140, 70); g.addColorStop(0, '#f0b45a'); g.addColorStop(1, '#8a5726'); ctx.fillStyle = g; ctx.fillRect(61, 89, 101, 115);
+    drawHeroCut(hero, 68, 94, 84, 105, { dy: Math.round(Math.sin(t * 3) * 1) });
+    artPatch(art, 61, 201, 108, 17, 68, 209); txt(r.heroAr, 110, 205, { size: 8, bold: true, align: 'center', color: '#ffe9a8', maxW: 82 });
+    // rows (rows count up one after another)
+    const RY = [89, 108, 127, 146, 165];
+    r.tally.forEach((q, i) => {
+      const k = clamp((t - 0.4 - i * 0.6) / 0.5, 0, 1), y = RY[i];
+      R(ctx, 172, y + 1, 245, 13, '#2b3126');
+      if (k <= 0) return;
+      txt(q.lab, 175, y + 3, { size: 6.5, bold: true, color: '#e6ead2', shadow: false, maxW: 118 });
+      const mid = i === 0 ? String(Math.round(parseInt(q.mid) * k)) : q.mid;
+      txt(mid, 300, y + 3, { size: 7, bold: true, align: 'center', color: i === 2 && q.mid === 'LOST' ? '#ff8a70' : '#f4d86a', shadow: false });
+      if (q.mul) { txt('➜', 327, y + 3, { size: 7, color: '#f4c542', shadow: false }); txt(q.mul, 334, y + 3, { size: 6.5, color: '#e6ead2', shadow: false }); }
+      txt(`${fmtN(q.pts * k)} PTS`, 413, y + 3, { size: 7.5, bold: true, align: 'right', color: '#f4d86a', shadow: false });
+    });
+    // total + rank
+    const kt = clamp((t - 3.6) / 0.7, 0, 1);
+    artPatch(art, 172, 191, 150, 29, 174, 205);
+    txt('TOTAL SCORE (المجموع):', 176, 193, { size: 6.5, bold: true, color: '#e6ead2', shadow: false });
+    txt(`${fmtN(r.total * kt)} PTS`, 316, 203, { size: 13, bold: true, align: 'right', color: '#f4d86a', shadow: false });
+    if (t > 4.3) { txt(this.newBest ? 'NEW BEST!' : `BEST ${fmtN(this.best)}`, 176, 211, { size: 6, bold: true, color: this.newBest && Math.floor(t * 4) % 2 ? '#fff6b0' : '#b9bf9c', shadow: false }); }
+    artPatch(art, 333, 190, 86, 34, 335, 205);
+    txt('RANK', 340, 195, { size: 7, bold: true, color: '#e6ead2', shadow: false }); txt('(التقييم)', 340, 205, { size: 6, color: '#cfd5b8', shadow: false });
+    if (t > 4.0) {
+      const col = { S: '#f2b51a', A: '#9ad84a', B: '#6fc3f2', C: '#d0d0d0' }[r.rank] || '#d0d0d0', sc2 = t < 4.6 ? 0.4 + (t - 4.0) / 0.6 * 0.6 : 1 + 0.04 * Math.sin(t * 5);
+      ctx.save(); ctx.translate(390, 205); ctx.scale(sc2, sc2);
+      for (const sd of [-1, 1]) for (let q = 0; q < 7; q++) { const a = (q / 6) * 1.9 - 0.2, lx = sd * 17 * Math.cos(a), ly = -17 * Math.sin(a) + 9; R(ctx, Math.round(lx) - 2, Math.round(ly) - 1, 4, 3, '#c98a14'); }
+      disc(ctx, 0, 0, 12.5, '#7c4a08'); disc(ctx, 0, 0, 11, col); txt(r.rank, 0, -8, { size: 18, bold: true, align: 'center', color: '#fff6d0' });
+      ctx.restore();
+    }
+    // confetti + fireworks over everything
+    for (const p of this.fw) { ctx.globalAlpha = clamp(1 - p.t / p.life, 0, 1); R(ctx, p.x, p.y, 2, 2, p.c); } ctx.globalAlpha = 1;
+    for (const c of this.confetti) R(ctx, c.x, c.y, 2, 3, c.c);
+    // buttons: baked REPLAY / NEXT STAGE art, live focus + availability
+    // NEXT STAGE entry card (centre band) + MAP shortcut
+    { const n = this.nextSt, X = 98, Y = 251, PW = 228, PH = 19; R(ctx, X - 1, Y - 1, PW + 2, PH + 2, '#14170e'); R(ctx, X, Y, PW, PH, '#2d3524'); R(ctx, X, Y, PW, 1, '#6b6a47');
+      if (n) { txt(`NEXT  ▶  STAGE ${n.id}`, X + 5, Y + 1, { size: 6.5, bold: true, color: '#9ad84a', shadow: false }); txt(n.en, X + 5, Y + 10, { size: 6.5, bold: true, color: '#f2e6c8', shadow: false, maxW: 100 }); txt(n.ar, X + PW - 5, Y + 2, { size: 9, bold: true, align: 'right', color: '#ffe9a8', shadow: false, maxW: 110 }); }
+      else txt('CAMPAIGN COMPLETE  ✓  اكتملت الحملة', X + PW / 2, Y + 6, { size: 8, bold: true, align: 'center', color: '#ffe9a8', shadow: false });
+      if (Game.campScore) txt(`CAMPAIGN ${fmtN(Game.campScore)}`, X + PW - 5, Y + 12, { size: 6, align: 'right', color: '#cfd5b8', shadow: false });
+      const mb = { x: 330, y: 252, w: 50, h: 16 }, mst = uiState(mb, true, false, false); if (!uiBtn(mb, mst)) R(ctx, mb.x, mb.y, mb.w, mb.h, '#4a5238'); txt('MAP', mb.x + mb.w / 2, mb.y + 5, { size: 8, bold: true, align: 'center', color: mst === 'gold' ? '#33210a' : '#f2e6c8', shadow: false }); }
+    const canR = !Net.live;
+    if (!canR) R(ctx, 2, 250, 88, 18, 'rgba(14,10,6,0.6)');
+    if (t > 0.8) { const b = [this.btn === 0 ? [0, 247, 92, 23] : [388, 247, 92, 23]][0]; ctx.strokeStyle = '#ffe27a'; ctx.globalAlpha = 0.6 + 0.4 * Math.sin(t * 8); ctx.strokeRect(b[0] + 0.5, b[1] + 0.5, b[2] - 1, b[3] - 1); ctx.globalAlpha = 1; }
+  },
   burst() { const x = rnd(40, 440), y = rnd(60, 140), c = ['#ffd24d', '#ff6b6b', '#6bd5ff', '#9dff7a', '#ff9be8'][rndi(0, 4)], n = 26; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, v = rnd(30, 62); this.fw.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(0.8, 1.3), t: 0, c }); } },
   update(dt) {
     this.t += dt; this.fwT -= dt; if (this.fwT <= 0) { this.fwT = rnd(0.4, 0.8); this.burst(); }
     for (const p of this.fw) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 55 * dt; p.vx *= 0.985; }
     this.fw = this.fw.filter(p => p.t < p.life);
     for (const c of this.confetti) { c.y += c.vy * dt; c.x += c.vx * dt + Math.sin(this.t * 3 + c.y * 0.05) * 0.3; if (c.y > H) { c.y = -4; c.x = rnd(0, W); } }
+    if (pressed.ArrowLeft || pressed.KeyA) this.btn = 0; if (pressed.ArrowRight || pressed.KeyD) this.btn = 1;
+    if (mouse.click && this.t > 0.8) {
+      const x = mouse.x, y = mouse.y;
+      if (y > 246 && x < 92) { mouse.click = false; this.replay(); return; }
+      if (this.t > 4.2 && x >= 330 && x <= 380 && y >= 247 && !this.go) { mouse.click = false; this.go = true; Snd.ok(); save(); go('MAP'); return; }
+      if (y > 246 && x > 388) { mouse.click = false; if (this.t < 4.2) { this.t = 4.2; Snd.blip(); } else this.finish(); return; }
+    }
     const skip = pressed.Space || pressed.Enter || pressed.NumpadEnter || mouse.click || padJust(0, 0) || padJust(0, 9);
     mouse.click = false;
+    if (skip && this.t > 4.2 && this.btn === 0 && !(mouse.x > 0 && false)) { if (pressed.Space || pressed.Enter || pressed.NumpadEnter || padJust(0, 0) || padJust(0, 9)) { this.replay(); return; } }
     if (skip && this.t > 0.8) { if (this.t < 4.2) { this.t = 4.2; Snd.blip(); } else this.finish(); }     // first press completes the tally, next continues
   },
   draw() {
+    const art0 = fitImage(tallyImg); if (art0 && this.r.tally) return this.drawTally(art0);
     const r = this.r, t = this.t, hero = r.hero != null ? r.hero : 0, reg = r.region || 0;
     ctx.drawImage((missionImg.ok && fitImage(missionImg)) || mcBackdrop(), 0, 0);
     // string lights
@@ -4748,7 +5266,7 @@ const NET_OBJS = ['bossUI', 'cameo', 'wali', 'loot', 'cab', 'truck', 'tuk'];
 const NET_PLAIN = ['bullets', 'enemyLobs', 'grenades', 'puddles', 'pickups', 'rollers', 'actors', 'markers', 'lobs'];
 const NET_MERGE = ['props', 'hostages'];
 const NET_SKIP = new Set(['st', 'owner', 'hit', 'set', 'ai', 'target', 'tg', 'by', 'src', 'parent', 'sc', 'rider', 'holder', 'hero', 'victim', 'lastHit', 'fn', 'onLand', 'inp', 'tgt']);
-const NET_CLS = { SideEnemy, ChaseMoto, ChaseLorry, ChaseJeep, ChaseHeli };
+const NET_CLS = { SideEnemy, ChaseMoto, ChaseLorry, ChaseJeep, ChaseHeli, ChaseUfo };
 function nsv(v, d) {   // snapshot-encode: rounded numbers, plain data only
   const t = typeof v;
   if (t === 'number') return isFinite(v) ? Math.round(v * 10) / 10 : (v > 0 ? 1e9 : -1e9);
@@ -5047,6 +5565,10 @@ const TITLE_1P = { x: 129, y: 200, w: 86, h: 19 }, TITLE_2P = { x: 221, y: 200, 
 const ARX = /[\u0600-\u06FF]/;
 function ltxt(s, x, y, o) { txt(ARX.test(s) ? '\u2067' + s + '\u2069' : s, x, y, o); }
 function dBtn(r, label, o = {}) {
+  if (uiSheet.ok) {   // UI sprite sheet: green normal · gold hover/on · olive pressed · grey disabled
+    const st = o.enabled === false ? 'grey' : uiState(r, true, false, !!o.on), c = st === 'gold' ? '#33210a' : st === 'grey' ? '#6e6a5c' : '#f6efd8';
+    if (uiBtn(r, st)) { ltxt(label, r.x + r.w / 2, r.y + Math.round((r.h - (o.size || 9)) / 2) - 1, { size: o.size || 9, align: 'center', bold: true, color: c, maxW: r.w - 8, shadow: false }); return; }
+  }
   const hot = o.enabled !== false && mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h && !touchMode;
   const fill = o.enabled === false ? '#9a9486' : o.alt ? (hot ? '#7f8568' : NETC.olive) : (hot ? '#d77c52' : NETC.terra);
   R(ctx, r.x, r.y, r.w, r.h, NETC.brown); R(ctx, r.x + 1, r.y + 1, r.w - 2, r.h - 2, fill); R(ctx, r.x + 1, r.y + 1, r.w - 2, 1, 'rgba(255,255,255,0.25)');
@@ -5148,6 +5670,7 @@ window.addEventListener('paste', e => {
 function drawFullButton() {
   if (!FS_OK) return;
   const b = BTN.full, hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2, c = '#ffe680';
+  if (uiIconBtn(b, 'full', false, hover)) return;
   disc(ctx, b.x, b.y, b.r, hover ? 'rgba(90,60,20,0.95)' : 'rgba(15,12,10,0.8)'); ctx.strokeStyle = '#ffd24d'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
   for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { R(ctx, b.x + sx * 4 - (sx > 0 ? 2 : 0), b.y + sy * 4 - (sy > 0 ? 0 : 0), 3, 1, c); R(ctx, b.x + sx * 4 - (sx > 0 ? 0 : 0), b.y + sy * 4 - (sy > 0 ? 2 : 0), 1, 3, c); }
 }
@@ -5172,7 +5695,7 @@ SCENES.PRELOAD = {
   update(dt) {
     this.t += dt; const st = this.stats(); this.fail = st.fail;
     this.shown += (st.done / st.tot - this.shown) * Math.min(1, dt * 7);
-    if (!this.ready && ((st.done >= st.tot && this.shown > 0.985 && this.t > 0.5) || this.t > 15)) { this.ready = true; this.shown = 1; }
+    if (!this.ready && ((st.done >= st.tot && this.shown > 0.985 && this.t > 0.5) || this.t > 8)) { this.ready = true; this.shown = 1; }
     if (this.ready && (mouse.click || Object.keys(pressed).length)) {
       mouse.click = false; Snd.init(); Voice.preload(); Snd.ok();
       if (touchMode && FS_OK) toggleFullscreen();
@@ -5181,6 +5704,19 @@ SCENES.PRELOAD = {
     }
   },
   draw() {
+    const art = fitImage(bootImg), p0 = clamp(this.shown, 0, 1);
+    if (art) {   // Neo Geo boot screen: the baked bar is re-filled live, segment by segment
+      ctx.drawImage(art, 0, 0); hazePatch(art, 140, 62, 340, 200); drawLogo(240, 60, 226, this.t);   // new logo replaces the baked plaque
+      artPatch(art, 142, 212, 197, 19, 140, 222);
+      const x = 144, y = 214, w = 193, h = 15, n = 24, sw = (w - 2) / n, on = Math.floor(p0 * n + 0.0001);
+      R(ctx, x, y, w, h, '#14100c');
+      for (let k = 0; k <= on && k < n; k++) { const lit = k < on ? 1 : (p0 * n - on); if (lit <= 0) continue; ctx.globalAlpha = lit; const bx = Math.round(x + 1 + k * sw), bw = Math.max(1, Math.round(sw - 1.4)); R(ctx, bx, y + 2, bw, h - 4, k > n * 0.8 ? '#ffd864' : '#f2a92e'); R(ctx, bx, y + 2, bw, 3, 'rgba(255,240,170,0.7)'); ctx.globalAlpha = 1; }
+      artPatch(art, 176, 240, 128, 15, 172, 247);
+      const lab = this.ready ? (Math.floor(this.t * 2) % 2 ? (touchMode ? 'TAP TO START  ▶' : 'PRESS ANY KEY  ▶') : ' ') : `LOADING ASSETS...  ${Math.round(p0 * 100)}%`;
+      txt(lab, W / 2, 242, { size: 9, bold: true, align: 'center', color: '#ffd44d', maxW: 124 });
+      if (this.fail) txt(`${this.fail} file(s) missing — fallback art`, W / 2, 259, { size: 6, align: 'center', color: '#ffb39a' });
+      return;
+    }
     R(ctx, 0, 0, W, H, '#1a120d');
     for (let y = 0; y < H; y += 4) R(ctx, 0, y, W, 1, 'rgba(255,255,255,0.025)');
     R(ctx, 8, 8, W - 16, H - 16, '#5C4033'); R(ctx, 10, 10, W - 20, H - 20, '#1a120d');
@@ -5203,14 +5739,16 @@ const Pause = {
     uiAdd({ x: 180, y: 110, w: 120, h: 18, label: 'RESUME  كمّل', action: () => this.close() });
     uiAdd({ x: 180, y: 132, w: 120, h: 18, label: 'RETRY  تاني', action: () => { paused = false; startStage(); } });
     uiAdd({ x: 180, y: 154, w: 120, h: 18, label: 'MAP  الخريطة', action: () => { paused = false; go('MAP'); } });
+    uiAdd({ x: 180, y: 176, w: 120, h: 18, label: 'SETTINGS  الإعدادات', action: () => { SettingsUI.reset(); SettingsUI.overlay = true; } });
   },
   close() { paused = false; uiReset(); },
-  draw() { ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H); txt('PAUSE  وقفة', W / 2, 80, { size: 16, align: 'center', bold: true, color: '#ffd24d' }); uiDraw(); },
+  draw() { if (SettingsUI.overlay) { SettingsUI.draw(); return; } ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H); txt('PAUSE  وقفة', W / 2, 80, { size: 16, align: 'center', bold: true, color: '#ffd24d' }); uiDraw(); },
 };
 
 // ---------------------------------------------------------------- mute / unmute HUD button (all screens)
 function drawMusicButton() {
   const b = BTN.music, on = Music.on && !Snd.muted, hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2, c = on ? '#ffe680' : '#bfbfbf';
+  if (uiIconBtn(b, 'music', on, hover)) { if (!Music.on) { ctx.strokeStyle = '#ff6650'; ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + 6); ctx.lineTo(b.x + 6, b.y - 6); ctx.stroke(); } return; }
   disc(ctx, b.x, b.y, b.r, hover ? 'rgba(90,60,20,0.95)' : 'rgba(15,12,10,0.8)');
   ctx.strokeStyle = on ? '#ffd24d' : '#ff6650'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
   R(ctx, b.x + 1, b.y - 5, 1, 9, c); disc(ctx, b.x - 1, b.y + 3, 2.2, c); R(ctx, b.x + 1, b.y - 5, 4, 2, c);
@@ -5219,6 +5757,7 @@ function drawMusicButton() {
 function drawMuteButton() {
   drawMusicButton(); drawMicButton(); drawFullButton();
   const b = BTN.mute, hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2;
+  if (uiIconBtn(b, 'audio', !Snd.muted, hover)) { if (Snd.muted) { ctx.strokeStyle = '#ff6650'; ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + 6); ctx.lineTo(b.x + 6, b.y - 6); ctx.stroke(); } return; }
   disc(ctx, b.x, b.y, b.r, hover ? 'rgba(90,60,20,0.95)' : 'rgba(15,12,10,0.8)');
   ctx.strokeStyle = Snd.muted ? '#ff6650' : '#ffd24d'; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
@@ -5243,7 +5782,7 @@ const LEVELS = 32, LUT = [];
   }
 })();
 function postFX() {
-  if (!ps1On) return;
+  if (!ps1On || !Settings.v.crt) return;
   let img;
   try { img = ctx.getImageData(0, 0, W, H); } catch (e) { ps1On = false; console.warn('PS1 filter disabled (canvas tainted — serve over http to enable)'); return; }
   const d = img.data;
@@ -5267,14 +5806,14 @@ function frame(now) {
   if (pressed.KeyB) Music.toggle();
   if (pressed.KeyF) { if (sceneName === 'S11' && !paused) gradeCycle(); else toggleFullscreen(); }   // in the alley stages F cycles the lighting grade (fullscreen: on-screen button)
   if (scene) Music.setMode(paused ? 'pause' : sceneName === 'S11' ? (scene.bossStarted && scene.boss.alive ? 'boss' : 'stage') : sceneName === 'S16' ? (scene.bossStarted && scene.boss && scene.boss.alive ? 'boss' : 'chase') : (sceneName === 'RESULT' || sceneName === 'MISSION_COMPLETE' || sceneName === 'CREDITS') ? 'result' : 'menu');
-  if (pressed.KeyP && !(scene && scene.gameplay)) ps1On = !ps1On;
+  if (pressed.KeyP && !(scene && scene.gameplay)) { Settings.v.crt = !Settings.v.crt; Settings.save(); }
   if (fadeTo) { fade += rdt * 5; if (fade >= 1) { setScene(fadeTo); fadeTo = null; fade = 1; } }
   else if (fade > 0) fade = Math.max(0, fade - rdt * 5);
   if (!fadeTo && scene) {
     if (scene.gameplay && Net.guest) Net.tickGuest(scene, rdt);
     else if (scene.gameplay) {
       if (!Net.live && (pressed.Escape || pressed.KeyP || vpad.pause || padJust(0, 9)) && !overlayActive() && !scene.finished) { if (paused) Pause.close(); else Pause.open(); }
-      if (paused) uiUpdate();
+      if (paused) { if (SettingsUI.overlay) SettingsUI.update(rdt); else uiUpdate(); }
       else if (scene.cameo) {
         if (pressed.Digit9 && !scene.cameo.used) cameoTrigger(scene, true);
         cameoTick(scene, rdt);
@@ -5291,6 +5830,7 @@ function frame(now) {
   Banner.update(rdt); MBanner.update(rdt);
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none';
   if (scene) scene.draw();
+  sunsetFilter();
   Banner.draw(); MBanner.draw();
   if (paused) Pause.draw();
   if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(fade, 0, 1)})`; ctx.fillRect(0, 0, W, H); }
@@ -5304,7 +5844,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.HS = { nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
+window.HS = { PIN, pinSpr, Settings, SettingsUI, Sky, uiCache, openSettings, nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
 })();
 </script>
 </body>
