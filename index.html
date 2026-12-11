@@ -3338,11 +3338,8 @@ SIDE_CFG['1-1'] = {
     const NA = nsArt(), cov = (kind, x) => { const d = NA ? NA.obs[kind] : { w: Math.round(NS_OBS[kind].h * 1.4), h: NS_OBS[kind].h }; H.box(kind, x, d.w, d.h); };
     [260, 1300, 1650].forEach(x => cov('crate', x)); [820, 1470].forEach(x => cov('sandbag', x)); [1180, 1900].forEach(x => cov('barricade', x)); [990, 1715].forEach(x => cov('barrel', x));
     H.ledge(590, 50, 74); H.ledge(1170, 56, 84); H.ledge(1990, 52, 80);
-    if (AL) {   // alley life: swaying lantern posts, cats, tea stalls, balcony ladies (washing · pouring water)
-      [150, 760, 1420, 2100].forEach(x => H.decor('lantern', x)); [300, 1945].forEach(x => H.decor('cat', x)); [430, 1215].forEach(x => H.decor('tea', x));
-      H.balc(330, 'wash'); H.balc(1010, 'wash'); H.balc(1800, 'wash');
-    }
-    [700, 1830].forEach(x => H.prop('gas', x)); [1780].forEach(x => H.prop('jar', x)); [1100].forEach(x => H.prop('laundry', x));
+    // clean combat lane: no lanterns / cats / tea stalls / balcony ladies / washing line
+    [700, 1830].forEach(x => H.prop('gas', x)); [1780].forEach(x => H.prop('jar', x)); 
     [470, 1050, 2120].forEach(x => H.host(x));
     H.lcrate(640, 'tv'); H.lcrate(1380, 'radio'); H.lcrate(1990, 'fan');
     H.thief(940, 'gold'); H.thief(1600, 'crate'); H.thief(2130, 'gold'); H.pigeon(1000); H.pigeon(1960);
