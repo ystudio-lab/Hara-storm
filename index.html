@@ -238,7 +238,7 @@ const Music = {
   },
   // Main theme "16-Bit Pursuit" (audio/16-Bit_Pursuit.mp3): plays on menus and during stages / pause; boss + chase + results keep the procedural beat. Falls back silently if the file is missing.
   FILE_MODES: { menu: 1, stage: 1, pause: 1, boss: 1, chase: 1, result: 1 },   // every mode uses the new theme; the old procedural beat is only a fallback if the file is missing
-  file: null, fileOk: true, duckUntil: 0,
+  file: null, fileOk: true, duckUntil: 0, duckLvl: 0.3,
   initFile() {
     try {
       const a = new Audio('audio/16-Bit_Pursuit.mp3'); a.loop = true; a.preload = 'auto'; a.volume = 0.55;
@@ -249,8 +249,8 @@ const Music = {
     const a = this.file; if (!a || !this.fileOk) return false;
     const want = !!this.FILE_MODES[this.mode] && this.on && !Snd.muted;
     if (want) {
-      const v = (this.mode === 'pause' ? 0.2 : 0.55) * (performance.now() < this.duckUntil ? 0.3 : 1);
-      if (Math.abs(a.volume - v) > 0.01) a.volume = v;
+      const v = (this.mode === 'pause' ? 0.2 : 0.55) * (performance.now() < this.duckUntil ? this.duckLvl : 1);
+      if (Math.abs(a.volume - v) > 0.004) a.volume = Math.max(0, Math.min(1, a.volume + (v - a.volume) * 0.12));   // eased: ducks and restores smoothly
       const pr = this.mode === 'boss' ? 1.12 : this.mode === 'chase' ? 1.08 : 1; if (a.playbackRate !== pr) a.playbackRate = pr;   // tension without bringing back the old tune
       if (a.paused) { const p = a.play(); if (p && p.catch) p.catch(() => { }); }
     } else if (!a.paused) a.pause();
@@ -295,25 +295,29 @@ const Music = {
     o1.connect(fl).connect(g).connect(out); o1.start(t); o2.start(t); o1.stop(t + d + 0.02); o2.stop(t + d + 0.02);
     Snd.nz(t, 0.02, v * 0.4, 'highpass', 4000, 0.7, { dest: out });                                     // risha pick click
   },
-  duck(sec) { this.duckUntil = performance.now() + sec * 1000; if (Snd.mus && Snd.ac) { const t = Snd.ac.currentTime; Snd.mus.gain.cancelScheduledValues(t); Snd.mus.gain.setTargetAtTime(0.14, t, 0.05); Snd.mus.gain.setTargetAtTime(0.42, t + sec, 0.3); } },
+  unduck() { this.duckUntil = 0; if (Snd.mus && Snd.ac) { const t = Snd.ac.currentTime; Snd.mus.gain.cancelScheduledValues(t); Snd.mus.gain.setTargetAtTime(0.42, t, 0.4); } },
+  duck(sec, lvl = 0.3) { this.duckLvl = lvl; this.duckUntil = performance.now() + sec * 1000; if (Snd.mus && Snd.ac) { const t = Snd.ac.currentTime; Snd.mus.gain.cancelScheduledValues(t); Snd.mus.gain.setTargetAtTime(0.14, t, 0.05); Snd.mus.gain.setTargetAtTime(0.42, t + sec, 0.3); } },
 };
 
 Music.init();
 // Voice lines — optional .mp3 files (audio/*.mp3); silently skipped if missing, blocked or muted. One clip at a time.
 const Voice = {
   FILES: {
-    start: ['audio/mission_start.mp3'], wali: ['audio/sheikh_cameo.mp3', 'wali_al_neam.mp3'], loot: ['audio/loot_pickup.mp3'], hostage: ['audio/hostage_free.mp3'],
-    borai: ['audio/boss_borai.mp3', 'abou_douma.mp3'], end: ['audio/mission_end.mp3'],
+    start: ['audio/mission_start.mp3', 'audio/mission_start.wav'], wali: ['audio/sheikh_cameo.mp3', 'wali_al_neam.mp3'], loot: ['audio/loot_pickup.mp3'], hostage: ['audio/hostage_free.mp3'],
+    borai: ['audio/boss_borai.mp3', 'audio/boss_borai.wav'], end: ['audio/mission_end.mp3', 'audio/mission_end.wav'],
     boss: ['abou_douma.mp3'], seksak: ['seksak.mp3'], tea: ['squad_tea.mp3'], swap: ['squad_switch.mp3'],
   },
+  ONCE: { start: 1, borai: 1, end: 1 },   // mission stings fire once per stage run (reset when a stage loads)
+  resetOnce() { for (const k in this.ONCE) delete this.last[k]; },
   GAP: { start: 0, wali: 0, loot: 700, hostage: 600, borai: 0, end: 0, boss: 0, seksak: 2500, tea: 1500, swap: 700 },
-  PRI: { end: 3, wali: 3, borai: 3, start: 2, boss: 2, hostage: 1, loot: 0, seksak: 0, tea: 0, swap: 0 },
+  PRI: { end: 4, wali: 3, borai: 3, start: 2, boss: 2, hostage: 1, loot: 0, seksak: 0, tea: 0, swap: 0 },
   el: {}, bad: {}, last: {}, src: {}, cur: null,
   load(id) {
     if (this.el[id] || this.bad[id]) return this.el[id];
     const list = this.FILES[id]; if (!list) { this.bad[id] = true; return null; }
     try {
       const a = new Audio(); a.preload = 'auto'; a.volume = 1; this.src[id] = 0;
+      a.addEventListener('ended', () => { if (this.cur === id) Music.unduck(); });
       a.addEventListener('error', () => { const i = (this.src[id] || 0) + 1; if (i < list.length) { this.src[id] = i; a.src = list[i]; } else this.bad[id] = true; });
       a.src = list[0]; this.el[id] = a; return a;
     } catch (e) { this.bad[id] = true; return null; }
@@ -322,7 +326,7 @@ const Voice = {
   playing() { const c = this.cur && this.el[this.cur]; return c && !c.paused && !c.ended ? c : null; },
   play(id) {
     if (Snd.muted || this.bad[id]) return;
-    const now = performance.now(); if (this.last[id] && now - this.last[id] < (this.GAP[id] || 0)) return;
+    const now = performance.now(); if (this.last[id] && (this.ONCE[id] || now - this.last[id] < (this.GAP[id] || 0))) return;
     const a = this.load(id); if (!a || this.bad[id]) return;
     const c = this.playing();
     if (c && this.cur !== id) { if ((this.PRI[id] || 0) <= (this.PRI[this.cur] || 0)) return; try { c.pause(); } catch (_) { } }   // never overlap voice clips
@@ -330,7 +334,7 @@ const Voice = {
     try {
       a.currentTime = 0;
       const p = a.play();
-      if (p && p.then) p.then(() => Music.duck(Math.min(isFinite(a.duration) ? a.duration : 1.5, 4))).catch(() => { });
+      if (p && p.then) p.then(() => Music.duck(this.ONCE[id] ? Math.min(isFinite(a.duration) ? a.duration : 6, 90) : Math.min(isFinite(a.duration) ? a.duration : 1.5, 4), this.ONCE[id] ? 0.2 : 0.3)).catch(() => { });
     } catch (e) { /* silent fallback */ }
   },
   applyMute() { for (const id in this.el) { try { this.el[id].muted = Snd.muted; if (Snd.muted) this.el[id].pause(); } catch (_) { } } },
@@ -1044,7 +1048,7 @@ function drawTouchControls(sc) {
 // ---------------------------------------------------------------- scene system
 let scene = null, sceneName = '', paused = false, timeScale = 1, fade = 0, fadeTo = null;
 const SCENES = {};
-function go(name, delayFade = true) { if (Net.guest && !Net.force && name !== 'TITLE') return; if (delayFade) { fadeTo = name; fade = 0.001; } else { setScene(name); } }
+function go(name, delayFade = true) { if (name === 'LOADING') Voice.resetOnce(); if (Net.guest && !Net.force && name !== 'TITLE') return; if (delayFade) { fadeTo = name; fade = 0.001; } else { setScene(name); } }
 function setScene(name) { sceneName = name; scene = SCENES[name]; paused = false; timeScale = 1; uiReset(); Banner.s = ''; scene.enter(); Net.onScene(name); }
 function overlayActive() { return scene && ((scene.wali && scene.wali.active) || (scene.cameo && scene.cameo.active)); }
 
@@ -3730,7 +3734,7 @@ SCENES.S11 = {
     this.boss.update(dt, this); this.updateRollers(dt);
     // boss arena
     if (!this.bossStarted && h.x >= ARENA_L + 40) {
-      this.bossStarted = true; this.camMin = this.camMax = ARENA_L; this.boss.x = WORLD_W - 140; this.boss.facing = -1; this.bossIntro = 1.2; this.clock = 60; this.clockT = 0; Banner.set('WARNING!', 1.2); Snd.boom && Snd.boom(); this.bossUI.on = true;   // intro never blocks the player
+      this.bossStarted = true; this.camMin = this.camMax = ARENA_L; this.boss.x = WORLD_W - 140; this.boss.facing = -1; this.bossIntro = 1.2; this.clock = 60; this.clockT = 0; Banner.set('WARNING!', 1.2); Snd.boom && Snd.boom(); Voice.play('borai'); this.bossUI.on = true;   // intro never blocks the player
     }
     if (this.bossIntro > 0) { this.bossIntro -= dt; if (this.bossIntro <= 0) { this.bossIntro = 0; this.boss.activate(); } }
     if (!this.finished && !(this.bossIntro > 0) && this.clock > 0) { this.clockT = (this.clockT || 0) + dt; if (this.clockT >= 1.6) { this.clockT -= 1.6; this.clock--; } }   // arcade timer, ~1.6 s a tick

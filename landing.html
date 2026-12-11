@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>عركة ARKA — لعبة أكشن ركض وإطلاق نار بنكهة الحارة المصرية</title>
+<meta name="description" content="عركة (ARKA): لعبة أكشن آركيد بجرافيك 16-بت. سبعة أبطال، ترسانة أسلحة، معارك زعماء ضخمة، وتعاون لاعبين. العب مجانًا من المتصفح.">
+<meta property="og:title" content="عركة ARKA">
+<meta property="og:description" content="أكشن ركض وإطلاق نار بنكهة الحارة المصرية. العب الآن من المتصفح.">
+<meta property="og:image" content="assets/landing/shot-street.jpg">
+<meta name="theme-color" content="#14100c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2314100c'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%23c46b43'/%3E%3Crect x='5' y='5' width='6' height='6' fill='%2314100c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#14100c; --ink2:#1d1611; --panel:#241a13; --line:#3a2a1d;
+  --sand:#efe4c6; --sand2:#d9cba6; --terra:#c46b43; --terra2:#e08a4a; --gold:#f2c230; --olive:#5f6b58; --mute:#b9a98a;
+  --px:'Press Start 2P',ui-monospace,monospace; --ar:'Cairo',system-ui,'Segoe UI',Tahoma,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--ink);color:var(--sand);font-family:var(--ar);line-height:1.7;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+img{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+.wrap{width:min(1180px,92vw);margin-inline:auto}
+.px{font-family:var(--px);letter-spacing:.04em}
+.pix{image-rendering:pixelated}
+
+/* scanline + vignette overlay for the whole page */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:90;background:repeating-linear-gradient(0deg,rgba(0,0,0,.14) 0 1px,transparent 1px 3px);mix-blend-mode:multiply;opacity:.35}
+
+/* ---------- nav ---------- */
+.nav{position:fixed;inset:0 0 auto 0;z-index:80;transition:background .3s,border-color .3s;border-bottom:1px solid transparent}
+.nav.solid{background:rgba(20,16,12,.92);backdrop-filter:blur(8px);border-color:var(--line)}
+.nav .wrap{display:flex;align-items:center;justify-content:space-between;height:68px}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand b{font-size:30px;font-weight:900;color:var(--terra)}
+.brand span{font-family:var(--px);font-size:11px;color:var(--sand);letter-spacing:.2em}
+.links{display:flex;gap:28px;font-weight:600;font-size:15px;color:var(--sand2)}
+.links a{position:relative;padding:4px 0}
+.links a::after{content:"";position:absolute;inset:auto 0 -2px 0;height:2px;background:var(--terra);transform:scaleX(0);transition:transform .25s}
+.links a:hover::after{transform:scaleX(1)}
+.btn{display:inline-flex;align-items:center;gap:10px;font-family:var(--px);font-size:12px;padding:15px 22px;color:#fff0c8;background:var(--terra);border:0;cursor:pointer;
+  box-shadow:0 0 0 3px var(--ink),0 0 0 5px var(--terra),inset 0 -5px 0 rgba(0,0,0,.28),inset 0 4px 0 rgba(255,255,255,.18);transition:transform .12s,background .2s}
+.btn:hover{background:var(--terra2);transform:translateY(-2px)}
+.btn:active{transform:translateY(1px)}
+.btn.ghost{background:transparent;color:var(--sand);box-shadow:0 0 0 3px var(--ink),0 0 0 5px var(--line),inset 0 0 0 0 transparent}
+.btn.ghost:hover{background:rgba(255,255,255,.06);box-shadow:0 0 0 3px var(--ink),0 0 0 5px var(--sand2)}
+.btn.sm{font-size:10px;padding:11px 16px}
+@media(max-width:820px){.links{display:none}}
+
+/* ---------- hero ---------- */
+.hero{position:relative;min-height:100svh;padding:120px 0 90px;display:flex;align-items:center;isolation:isolate;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0;z-index:-2;background:url(assets/landing/shot-street.jpg) center/cover;filter:blur(14px) saturate(.9) brightness(.42);transform:scale(1.12)}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(120% 90% at 70% 40%,transparent 30%,var(--ink) 92%),linear-gradient(180deg,rgba(20,16,12,.2),var(--ink) 98%)}
+.hero .grid{display:grid;grid-template-columns:1fr 1.15fr;gap:56px;align-items:center}
+.kicker{display:inline-flex;align-items:center;gap:10px;font-family:var(--px);font-size:10px;color:var(--gold);padding:8px 12px;border:1px solid rgba(242,194,48,.4);background:rgba(242,194,48,.07);margin-bottom:22px}
+.kicker i{width:8px;height:8px;background:var(--gold);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.15}}
+h1{font-size:clamp(84px,13vw,170px);font-weight:900;line-height:.95;color:var(--terra);text-shadow:0 5px 0 #6b2f18,0 10px 0 rgba(0,0,0,.35)}
+.sub-title{font-family:var(--px);font-size:clamp(20px,3.2vw,38px);letter-spacing:.5em;color:var(--sand);margin:10px 0 26px;padding-inline-start:.1em}
+.lead{font-size:clamp(17px,1.7vw,21px);color:var(--sand2);max-width:520px}
+.lead strong{color:var(--sand);font-weight:800}
+.cta{display:flex;flex-wrap:wrap;gap:22px;margin-top:34px}
+.mini{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:30px;font-size:14px;color:var(--mute)}
+.mini span::before{content:"▪";color:var(--terra);margin-inline-end:8px}
+
+.cab{position:relative;transform:rotate(1.6deg);transition:transform .5s}
+.cab:hover{transform:rotate(0) scale(1.01)}
+.frame{position:relative;padding:14px;background:linear-gradient(#5b4330,#3a2a1d);border:3px solid #1b130d;box-shadow:0 30px 80px rgba(0,0,0,.65),0 0 0 6px rgba(196,107,67,.18),inset 0 2px 0 rgba(255,255,255,.15)}
+.frame::before,.frame::after{content:"";position:absolute;width:14px;height:14px;background:#7d8388;box-shadow:inset 3px 3px 0 #c4c9cd,inset -3px -3px 0 #4e5256}
+.frame::before{top:-7px;inset-inline-start:-7px}.frame::after{bottom:-7px;inset-inline-end:-7px}
+.screen{position:relative;overflow:hidden;background:#000;aspect-ratio:16/9}
+.screen img{width:100%;height:100%;object-fit:cover}
+.screen::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px),radial-gradient(90% 90% at 50% 50%,transparent 60%,rgba(0,0,0,.4));pointer-events:none}
+.chip{position:absolute;z-index:3;font-family:var(--px);font-size:9px;padding:10px 12px;background:var(--ink);color:var(--gold);border:2px solid var(--terra);box-shadow:4px 4px 0 rgba(0,0,0,.5);animation:bob 3s ease-in-out infinite}
+.chip.a{top:-22px;inset-inline-end:26px}.chip.b{bottom:-20px;inset-inline-start:30px;animation-delay:-1.4s;color:var(--sand)}
+@keyframes bob{50%{transform:translateY(-6px)}}
+@media(max-width:960px){.hero .grid{grid-template-columns:1fr;gap:50px}.hero{padding-top:104px}.cab{transform:none}}
+
+/* ---------- ticker ---------- */
+.ticker{background:var(--terra);color:#fff0c8;border-block:3px solid var(--ink);overflow:hidden;white-space:nowrap}
+.ticker div{display:inline-block;padding:13px 0;font-family:var(--px);font-size:11px;animation:tick 34s linear infinite}
+.ticker span{margin-inline:26px}
+.ticker span::after{content:"★";margin-inline-start:52px;color:var(--ink)}
+@keyframes tick{to{transform:translateX(50%)}}
+
+/* ---------- sections ---------- */
+section{padding:110px 0;position:relative}
+.eyebrow{font-family:var(--px);font-size:11px;color:var(--terra);margin-bottom:14px;display:block}
+h2{font-size:clamp(34px,4.6vw,58px);font-weight:900;line-height:1.15;margin-bottom:18px}
+h2 em{font-style:normal;color:var(--terra)}
+.sec-lead{color:var(--sand2);font-size:19px;max-width:640px}
+.head{margin-bottom:60px}
+
+/* features */
+.feat{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.card{position:relative;background:var(--panel);border:1px solid var(--line);padding:30px 28px 32px;transition:transform .2s,border-color .2s}
+.card::before{content:"";position:absolute;top:0;inset-inline:0;height:4px;background:var(--terra)}
+.card:hover{transform:translateY(-5px);border-color:var(--terra)}
+.ico{width:54px;height:54px;display:grid;place-items:center;margin-bottom:20px;background:var(--ink);border:2px solid var(--terra);font-size:26px;box-shadow:4px 4px 0 rgba(0,0,0,.45)}
+.card h3{font-size:22px;font-weight:800;margin-bottom:8px}
+.card p{color:var(--mute);font-size:16px}
+@media(max-width:900px){.feat{grid-template-columns:1fr 1fr}}@media(max-width:580px){.feat{grid-template-columns:1fr}}
+
+/* showcase */
+.show{background:linear-gradient(180deg,var(--ink),var(--ink2) 20%,var(--ink2) 80%,var(--ink))}
+.row{display:grid;grid-template-columns:1.2fr 1fr;gap:64px;align-items:center}
+.row.flip{grid-template-columns:1fr 1.2fr}.row.flip .frame{order:2}
+.row+.row{margin-top:110px}
+.tags{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.tag{font-size:14px;font-weight:600;padding:6px 14px;border:1px solid var(--line);background:var(--panel);color:var(--sand2)}
+.tag b{color:var(--gold)}
+@media(max-width:900px){.row,.row.flip{grid-template-columns:1fr;gap:34px}.row.flip .frame{order:0}.row+.row{margin-top:80px}}
+
+/* heroes */
+.heroes{display:grid;grid-template-columns:repeat(7,1fr);gap:14px}
+.hc{position:relative;background:var(--sand);color:#1f150c;border:4px solid #5b3d25;box-shadow:0 0 0 2px #1b130d,6px 8px 0 rgba(0,0,0,.45);transition:transform .22s;cursor:default}
+.hc:hover{transform:translateY(-12px) rotate(-1deg)}
+.hc img{width:100%;aspect-ratio:1/2;object-fit:cover;object-position:top;background:var(--sand)}
+.hc .meta{padding:10px 8px 12px;text-align:center;border-top:3px solid #5b3d25;background:#f4ecd8}
+.hc h4{font-size:16px;font-weight:900;line-height:1.2}
+.hc small{display:block;font-family:var(--px);font-size:7px;color:#5c4a33;margin:5px 0 8px}
+.bars{display:grid;gap:3px}
+.bar{display:grid;grid-template-columns:22px 1fr;gap:5px;align-items:center;font-family:var(--px);font-size:6px;color:#3d2e1f;direction:ltr}
+.bar i{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;background:#2b2118;padding:2px;height:10px}
+.bar u{background:#554a3c}.bar u.on{background:var(--c)}
+@media(max-width:1000px){.heroes{grid-template-columns:repeat(4,1fr)}}@media(max-width:560px){.heroes{grid-template-columns:repeat(2,1fr)}}
+
+/* arsenal */
+.arms{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.arm{background:var(--panel);border:1px solid var(--line);padding:26px 20px 24px;text-align:center;position:relative;overflow:hidden;transition:border-color .2s}
+.arm:hover{border-color:var(--gold)}
+.arm .key{position:absolute;top:12px;inset-inline-start:12px;font-family:var(--px);font-size:10px;color:var(--ink);background:var(--gold);padding:6px 8px}
+.arm .pic{height:130px;display:grid;place-items:center;margin:18px 0 14px}
+.arm img{max-height:112px;width:auto;filter:drop-shadow(0 8px 0 rgba(0,0,0,.4));transition:transform .25s}
+.arm:hover img{transform:scale(1.1) rotate(-3deg)}
+.arm h3{font-size:20px;font-weight:800}.arm p{color:var(--mute);font-size:15px}
+@media(max-width:900px){.arms{grid-template-columns:1fr 1fr}}
+
+/* controls */
+.ctrl{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.dev{background:var(--panel);border:1px solid var(--line);padding:28px}
+.dev h3{font-size:21px;font-weight:800;margin-bottom:18px;display:flex;gap:12px;align-items:center}
+.dev ul{list-style:none;display:grid;gap:11px;font-size:16px;color:var(--sand2)}
+.dev li{display:flex;justify-content:space-between;gap:14px;align-items:center;border-bottom:1px dashed var(--line);padding-bottom:9px}
+kbd{font-family:var(--px);font-size:9px;padding:6px 8px;background:var(--sand);color:var(--ink);box-shadow:0 3px 0 #8a7a55;white-space:nowrap}
+@media(max-width:900px){.ctrl{grid-template-columns:1fr}}
+
+/* final CTA */
+.final{text-align:center;padding:130px 0;background:radial-gradient(60% 80% at 50% 50%,rgba(196,107,67,.22),transparent 70%)}
+.final h2{font-size:clamp(40px,6vw,78px)}
+.final p{color:var(--sand2);font-size:20px;margin:0 auto 38px;max-width:560px}
+footer{border-top:1px solid var(--line);padding:34px 0;color:var(--mute);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px}
+footer .px{font-size:9px;color:var(--sand2)}
+
+/* reveal */
+.rv{opacity:0;transform:translateY(26px);transition:opacity .7s,transform .7s}
+.rv.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><b>عركة</b><span>ARKA</span></a>
+    <nav class="links">
+      <a href="#features">المميزات</a>
+      <a href="#heroes">الأبطال</a>
+      <a href="#arsenal">الترسانة</a>
+      <a href="#boss">الزعيم</a>
+      <a href="#controls">التحكم</a>
+    </nav>
+    <a class="btn sm" href="index.html">العب الآن ▶</a>
+  </div>
+</header>
+
+<main id="top">
+<!-- ================= HERO ================= -->
+<section class="hero">
+  <div class="wrap grid">
+    <div>
+      <span class="kicker"><i></i>ARCADE ACTION · 16-BIT</span>
+      <h1>عركة</h1>
+      <div class="sub-title">ARKA</div>
+      <p class="lead">أكشن ركض وإطلاق نار بنكهة <strong>الحارة المصرية</strong>. خدّ مسدسك، اسحب صحابك، وانزل الشارع — سبعة أبطال، ترسانة تقيلة، وزعماء مش هيسيبوك في حالك.</p>
+      <div class="cta">
+        <a class="btn" href="index.html">ابدأ العركة ▶</a>
+        <a class="btn ghost" href="#features">اعرف أكتر</a>
+      </div>
+      <div class="mini"><span>مجانًا من المتصفح</span><span>بدون تحميل</span><span>كيبورد · جيم باد · لمس</span></div>
+    </div>
+    <div class="cab rv">
+      <span class="chip a">1P · 2P CO-OP</span>
+      <div class="frame"><div class="screen"><img src="assets/landing/shot-combat.jpg" alt="لقطة من اللعب: معركة في الحارة"></div></div>
+      <span class="chip b">★ HIGH SCORE ★</span>
+    </div>
+  </div>
+</section>
+
+<div class="ticker" aria-hidden="true"><div>
+  <span>سبعة أبطال</span><span>جرافيك 16-بت</span><span>صواريخ ورشاشات</span><span>معارك زعماء</span><span>تعاون لاعبين</span><span>موسيقى آركيد</span>
+  <span>سبعة أبطال</span><span>جرافيك 16-بت</span><span>صواريخ ورشاشات</span><span>معارك زعماء</span><span>تعاون لاعبين</span><span>موسيقى آركيد</span>
+</div></div>
+
+<!-- ================= FEATURES ================= -->
+<section id="features">
+  <div class="wrap">
+    <div class="head rv"><span class="eyebrow">// WHY ARKA</span><h2>أكشن آركيد <em>بصحيح</em></h2><p class="sec-lead">لعبة سريعة، واضحة، ومبنية على إحساس الآركيد الكلاسيكي — بس بروح مصرية في كل تفصيلة.</p></div>
+    <div class="feat">
+      <article class="card rv"><div class="ico">🎮</div><h3>تحكم سريع ومريح</h3><p>اجري واقفز واضرب في كل الاتجاهات. أزرار بسيطة وإحساس مباشر على الكيبورد أو الجيم باد أو الموبايل.</p></article>
+      <article class="card rv"><div class="ico">🧑‍🤝‍🧑</div><h3>سبعة أبطال مختلفين</h3><p>قائد متوازن، خبير متفجرات، قناص، تقيل، كشّاف… كل بطل بأسلوب لعب وإمكانيات خاصة.</p></article>
+      <article class="card rv"><div class="ico">💥</div><h3>ترسانة بتتطور</h3><p>مسدس، رشاش ثقيل، شوتجن، وقاذف صواريخ — التقط صناديق الذخيرة وبدّل بينهم في لحظتها.</p></article>
+      <article class="card rv"><div class="ico">👾</div><h3>زعماء ضخمة</h3><p>معارك مواجهة بمراحل متعددة، هجمات بتحذير واضح، ولحظات ما تتنساش.</p></article>
+      <article class="card rv"><div class="ico">🤝</div><h3>تعاون لاعبين</h3><p>العب مع صاحبك واتشاركوا العركة. كل واحد يختار بطله ويقود فريقه.</p></article>
+      <article class="card rv"><div class="ico">🎵</div><h3>صوت وموسيقى آركيد</h3><p>موسيقى 16-بت بإيقاع حماسي، مؤثرات صوتية ونداءات أسلحة بتحمّسك لآخر طلقة.</p></article>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SHOWCASE ================= -->
+<section class="show" id="showcase">
+  <div class="wrap">
+    <div class="row rv">
+      <div class="frame"><div class="screen"><img src="assets/landing/shot-street.jpg" alt="شارع الحارة بجرافيك 16-بت"></div></div>
+      <div>
+        <span class="eyebrow">// THE WORLD</span>
+        <h2>حارة مرسومة <em>بيكسل ببيكسل</em></h2>
+        <p class="sec-lead">شوارع، أقواس حجرية، مشربيات، وإضاءة دافئة — كل مشهد مرسوم بإيد بأسلوب 16-بت يخلّيك تحس إنك جوّه الشارع.</p>
+        <div class="tags"><span class="tag"><b>16-BIT</b> بيكسل آرت</span><span class="tag">أجواء <b>القاهرة</b> القديمة</span><span class="tag">مؤثرات <b>إضاءة</b></span></div>
+      </div>
+    </div>
+    <div class="row flip rv">
+      <div class="frame"><div class="screen"><img src="assets/landing/shot-select.jpg" alt="شاشة اختيار البطل"></div></div>
+      <div>
+        <span class="eyebrow">// PICK YOUR FIGHTER</span>
+        <h2>اختار <em>بطلك</em></h2>
+        <p class="sec-lead">تصفّح الأبطال بسهولة بسهم يمين وشمال، وشوف الهجوم والسرعة والمهارة قبل ما تنزل المعركة.</p>
+        <div class="tags"><span class="tag">⬅ ➡ <b>تنقّل سريع</b></span><span class="tag"><b>7</b> أبطال</span><span class="tag">إحصائيات واضحة</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= HEROES ================= -->
+<section id="heroes">
+  <div class="wrap">
+    <div class="head rv"><span class="eyebrow">// ROSTER</span><h2>رجالة <em>الحارة</em></h2><p class="sec-lead">سبعة أبطال بشخصيات وأسلحة وأدوار مختلفة — اختار اللي يناسب أسلوبك.</p></div>
+    <div class="heroes" id="roster"></div>
+  </div>
+</section>
+
+<!-- ================= ARSENAL ================= -->
+<section class="show" id="arsenal">
+  <div class="wrap">
+    <div class="head rv"><span class="eyebrow">// ARSENAL</span><h2>ترسانة <em>تولّع</em></h2><p class="sec-lead">اجمع الصناديق من الأعداء والأسرى، وبدّل بين الأسلحة بضغطة. لما الذخيرة تخلص، المسدس راجعلك.</p></div>
+    <div class="arms">
+      <article class="arm rv"><span class="key">1</span><div class="pic"><img class="pix" src="assets/landing/wpn-pistol.png" alt="مسدس"></div><h3>المسدس</h3><p>ذخيرة لا نهائية، دقة وثبات.</p></article>
+      <article class="arm rv"><span class="key">2</span><div class="pic"><img class="pix" src="assets/landing/wpn-hmg.png" alt="رشاش ثقيل"></div><h3>الرشاش الثقيل</h3><p>رصاص متواصل يكتسح الصفوف.</p></article>
+      <article class="arm rv"><span class="key">3</span><div class="pic"><img class="pix" src="assets/landing/wpn-shotgun.png" alt="شوتجن"></div><h3>الشوتجن</h3><p>انفجار واسع للمسافات القريبة.</p></article>
+      <article class="arm rv"><span class="key">4</span><div class="pic"><img class="pix" src="assets/landing/wpn-rocket.png" alt="قاذف صواريخ"></div><h3>قاذف الصواريخ</h3><p>انفجارات مدمّرة تكسّر أي حاجة.</p></article>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BOSS ================= -->
+<section id="boss">
+  <div class="wrap">
+    <div class="row rv">
+      <div class="frame"><div class="screen"><img src="assets/landing/shot-boss.jpg" alt="مواجهة المارشال برعي"></div></div>
+      <div>
+        <span class="eyebrow">// BOSS FIGHT</span>
+        <h2>المارشال <em>برعي</em></h2>
+        <p class="sec-lead">مواجهة على مرحلتين. الأولى مع مدرّعة تقيلة بقذائف ورشاشات واندفاع بالجنازير — وبعد ما تدمّرها ينط برعي على رجليه وبإيده قاذف صواريخ.</p>
+        <div class="tags"><span class="tag"><b>مرحلة 1</b> مدرّعة</span><span class="tag"><b>مرحلة 2</b> صواريخ على الأرض</span><span class="tag">هجمات بتحذير</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= CONTROLS ================= -->
+<section class="show" id="controls">
+  <div class="wrap">
+    <div class="head rv"><span class="eyebrow">// CONTROLS</span><h2>العب <em>بالطريقة اللي تريحك</em></h2><p class="sec-lead">كيبورد، جيم باد، أو لمس على الموبايل.</p></div>
+    <div class="ctrl">
+      <div class="dev rv"><h3>⌨️ كيبورد</h3><ul>
+        <li>حركة <span><kbd>WASD</kbd> / <kbd>الأسهم</kbd></span></li>
+        <li>نار <span><kbd>J</kbd> / <kbd>Z</kbd></span></li>
+        <li>قفز <span><kbd>Space</kbd></span></li>
+        <li>قدرة خاصة <span><kbd>E</kbd> / <kbd>K</kbd></span></li>
+        <li>تبديل السلاح <span><kbd>Q</kbd> / <kbd>Tab</kbd> / <kbd>1-4</kbd></span></li>
+      </ul></div>
+      <div class="dev rv"><h3>🕹️ جيم باد</h3><ul>
+        <li>حركة <span><kbd>العصا</kbd></span></li>
+        <li>نار / قفز <span><kbd>الأزرار</kbd></span></li>
+        <li>تبديل السلاح <span><kbd>LB</kbd></span></li>
+        <li>اختيار البطل <span><kbd>D-Pad</kbd></span></li>
+      </ul></div>
+      <div class="dev rv"><h3>📱 لمس</h3><ul>
+        <li>حركة <span><kbd>عصا افتراضية</kbd></span></li>
+        <li>نار وقفز <span><kbd>أزرار على الشاشة</kbd></span></li>
+        <li>ملء الشاشة <span><kbd>زر التكبير</kbd></span></li>
+        <li>كتم الصوت <span><kbd>M</kbd> / <kbd>🔊</kbd></span></li>
+      </ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FINAL CTA ================= -->
+<section class="final">
+  <div class="wrap rv">
+    <span class="eyebrow">// INSERT COIN</span>
+    <h2>جاهز <em>للعركة؟</em></h2>
+    <p>مفيش تحميل ولا تسجيل. اضغط وابدأ.</p>
+    <a class="btn" href="index.html">ابدأ اللعب الآن ▶</a>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="px">© YOUSRY STUDIO</span>
+    <span>عركة · ARKA — لعبة آركيد بنكهة مصرية</span>
+  </div>
+</footer>
+
+<script>
+const HEROES=[
+  ['شمس الزناتي','LEADER','القائد المتوازن',[3,3,4]],
+  ['سلامة الطفشان','DEMOLITIONS','خبير المتفجرات',[4,2,4]],
+  ['سيد سبرتو','AGILE ROGUE','الخفيف',[3,4,4]],
+  ['عبده قرانص','MARKSMAN','القناص',[4,2,4]],
+  ['جعيدي','HEAVY TANK','التقيل',[4,1,1]],
+  ['عوض الكلاف','SCOUT','الكشّاف',[4,4,4]],
+  ['سامبو','GUNSLINGER','المسدسين',[4,4,3]]
+];
+const COLS=['#e0482f','#f2c230','#f29a30'], LAB=['ATK','SPD','SPL'];
+document.getElementById('roster').innerHTML=HEROES.map((h,i)=>`
+<article class="hc rv">
+  <img class="pix" src="assets/landing/hero${i}.png" alt="${h[0]}">
+  <div class="meta"><h4>${h[0]}</h4><small>${h[1]}</small>
+  <div class="bars">${h[3].map((v,j)=>`<div class="bar" style="--c:${COLS[j]}">${LAB[j]}<i>${[0,1,2,3].map(k=>`<u class="${k<v?'on':''}"></u>`).join('')}</i></div>`).join('')}</div></div>
+</article>`).join('');
+
+const nav=document.getElementById('nav');
+const onScroll=()=>nav.classList.toggle('solid',scrollY>30);
+addEventListener('scroll',onScroll,{passive:true});onScroll();
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.12});
+document.querySelectorAll('.rv').forEach((el,i)=>{el.style.transitionDelay=(i%4)*70+'ms';io.observe(el)});
+</script>
+</body>
+</html>
