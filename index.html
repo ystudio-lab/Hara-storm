@@ -518,33 +518,6 @@ function box(g, x, y, w, h, c) { R(g, x, y, w, h, shade(c, -0.35)); R(g, x + 1, 
 function wheel(g, cx, cy, r) { disc(g, cx, cy, r, '#1a1a1c'); disc(g, cx, cy, Math.max(r * 0.45, 1), '#9a9a9e'); }
 const GLASS = '#8cbfd9';
 
-function drawChar(g, cloth, skin, pants, frame, o = {}) {
-  if (frame === 'dead') { R(g, 1, 18, 11, 4, cloth); R(g, 11, 17, 4, 4, skin); R(g, 0, 20, 4, 2, pants); return; }
-  const bob = frame === 1 ? 1 : 0, cr = frame === 5 ? 4 : 0, top = 2 + bob + cr;
-  R(g, 5, top, 6, 6, skin);
-  if (o.helmet) R(g, 4, top - 1, 8, 3, o.helmet); else R(g, 5, top, 6, 2, o.hair || shade(pants, -0.2));
-  R(g, 9, top + 3, 1, 1, '#000');
-  if (o.mustache) R(g, 7, top + 4, 4, 1, '#1a120c');
-  R(g, 4, top + 6, 8, 8 - cr / 2, cloth); R(g, 4, top + 6, 8, 1, shade(cloth, 0.25));
-  if (o.belly) R(g, 5, top + 9, 7, 4, shade(cloth, 0.12));
-  if (o.stick) { for (let i = 0; i < 9; i++) R(g, 11 + (i >> 2), top + 3 + i, 2, 1, '#6b4a26'); }
-  else if (o.bottle) R(g, 12, top + 4, 2, 5, '#4d994d');
-  else R(g, 12, top + 8, 3, 2, '#26262b');
-  const ly = top + 14 - cr / 2, lh = 24 - ly;
-  if (frame === 2) { R(g, 4, ly, 3, lh - 1, pants); R(g, 9, ly, 3, lh, pants); }
-  else if (frame === 4) { R(g, 4, ly, 3, lh, pants); R(g, 9, ly, 3, lh - 1, pants); }
-  else { R(g, 5, ly, 3, lh, pants); R(g, 8, ly, 3, lh, pants); }
-}
-const frameCache = {};
-function charFrames(cloth, skin = '#b8855c', pants = null, o = {}) {
-  pants = pants || shade(cloth, -0.45);
-  const key = cloth + skin + pants + JSON.stringify(o);
-  if (frameCache[key]) return frameCache[key];
-  const make = f => { const [c, g] = mk(16, 24); drawChar(g, cloth, skin, pants, f, o); outline(c); return c; };
-  const set = { idle: [make(0), make(1)], run: [make(2), make(3), make(4), make(3)], cover: [make(5)], dead: [make('dead')] };
-  const fl = {}; for (const k in set) fl[k] = set[k].map(flipC);
-  return frameCache[key] = { r: set, l: fl };
-}
 function vehicleSprite(kind, w, h, c, a) {
   const [cv2, g] = mk(w, h);
   if (kind === 'pickup') {
@@ -590,30 +563,11 @@ function buildSprites() {
   SPR.cart = vehicleSprite('cart', 32, 30, '#26668c', '#d94033');
   SPR.jar = vehicleSprite('jar', 12, 16, '', '');
   for (const k of ['tuktuk', 'tuktukNoArmor', 'moto', 'cargo']) SPR[k + 'L'] = flipC(SPR[k]);
-  SPR.thug = charFrames('#8c3330', '#9e704c', '#26211f', { stick: true });
-  SPR.seksak = charFrames('#4d4d8c', '#9e704c', '#26211f');
-  SPR.thrower = charFrames('#807333', '#9e704c', '#26211f', { bottle: true });
-  SPR.boss = charFrames('#d1c7b3', '#9e704c', '#5c4a33', { mustache: true, stick: true, belly: true, hair: '#1a120c' });
-  SPR.kalosha = charFrames('#59402f', '#9e704c', '#1a1a1a', { mustache: true });
-  SPR.wali = charFrames('#f2ede0', '#b3805a', '#3a2f26', { helmet: '#bf1a1a', mustache: true });
-  SPR.region = REGIONS.map(r => charFrames(r.col, '#b8855c'));
-  SPR.hostage = charFrames('#7a8c99', '#b8855c', '#4d4d59', { hair: '#cfcfcf', mustache: true });
 }
 // ---------------------------------------------------------------- spritesheet.png (transparent PNG, 864x1152)
-// Rects are [x, y, w, h] in sheet pixels. Frames are pre-scaled once to game size, alpha-thresholded, then drawn
-// with imageSmoothingEnabled = false. Procedural sprites stay as fallback until/unless the sheet loads.
+// Props only (carts, crates, jars, tea, gas cylinders) — every character comes from assets/sprites/ (see NS_DEF).
 const SHEET_SRC = 'spritesheet.png';
 const SHEET = {
-  chars: {
-    leader: { h: 30, ref: 76, idle: [55, 245, 64, 76], run: [127, 247, 71, 75], shoot: [55, 330, 62, 72], cover: [124, 339, 72, 63], big: [72, 42, 122, 195] },
-    osta: { h: 30, ref: 76, idle: [262, 245, 57, 76], run: [330, 248, 65, 74], shoot: [258, 330, 65, 72], cover: [333, 337, 73, 65], big: [279, 41, 120, 196] },
-    sniper: { h: 30, ref: 76, idle: [472, 245, 62, 76], run: [546, 247, 76, 75], shoot: [470, 330, 69, 72], cover: [546, 338, 77, 63], big: [486, 43, 130, 194] },
-    medic: { h: 30, ref: 78, idle: [677, 243, 49, 78], run: [754, 246, 71, 75], shoot: [684, 329, 59, 72], cover: [756, 337, 70, 65], big: [688, 40, 120, 196] },
-    seksak: { h: 31, ref: 75, facesLeft: true, idle: [48, 665, 71, 75], run: [[127, 667, 71, 73], [123, 753, 76, 69]], attack: [58, 749, 56, 73], big: [30, 479, 177, 176] },
-    thug: { h: 30, ref: 77, idle: [266, 663, 39, 77], run: [332, 665, 59, 75], attack: [[264, 748, 54, 74], [329, 749, 53, 73]], big: [265, 478, 109, 177] },
-    boss: { h: 46, ref: 143, idle: [710, 483, 113, 171], run: [594, 513, 112, 143], attack: [[440, 451, 144, 205], [453, 662, 114, 159]], dash: [575, 677, 130, 143], stun: [700, 671, 128, 150] },
-  },
-  wali: [42, 889, 156, 203],
   props: { cart: [261, 879, 193, 213], crate: [527, 1022, 74, 58], clothes: [575, 900, 215, 86], jar: [612, 995, 51, 80], tea: [648, 1028, 89, 59], gasBlue: [781, 1001, 42, 86], gasGrey: [742, 994, 40, 82] },
 };
 const sheetImg = PRE.add(new Image());
@@ -698,83 +652,7 @@ function buildBGV() {
   SPR.bgv = B;
 }
 
-function deadFrame(c) {
-  const [d, g] = mk(c.height, c.width);
-  g.translate(d.width / 2, d.height / 2); g.rotate(Math.PI / 2); g.drawImage(c, -c.width / 2, -c.height / 2);
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(40,20,20,0.35)'; g.fillRect(0, 0, d.width, d.height);
-  return d;
-}
-function sheetCharSet(def, filter) {
-  const sc = def.h / def.ref;
-  const list = v => (Array.isArray(v[0]) ? v : [v]).map(r => sliceScaled(r, sc, filter));
-  const set = { idle: list(def.idle), run: list(def.run) };
-  for (const k of ['shoot', 'cover', 'attack', 'dash', 'stun']) if (def[k]) set[k] = list(def[k]);
-  if (!set.cover) set.cover = set.idle;
-  set.dead = [deadFrame(set.idle[0])];
-  let r = set, l = {};
-  for (const k in set) l[k] = set[k].map(flipC);
-  if (def.facesLeft) [r, l] = [l, r];
-  return { r, l, sheet: true };
-}
 function scaleToH(r, h, filter) { return sliceScaled(r, h / r[3], filter); }
-function portrait(big) {
-  const [bx, by, bw, bh] = big, ph = bh * 0.42, pw = ph * 0.733;
-  return sliceScaled([Math.round(bx + bw * 0.45 - pw / 2), by, Math.round(pw), Math.round(ph)], 30 / ph);
-}
-
-// ---------------------------------------------------------------- characters_sheet.png (1344x756): 7 heroes x 4 poses (idle / run / crouch / fire)
-const CHARS_SRC = 'shams_heroes_sheet.png', CHARS_BASE = 1344, CHARS_KEY = [243, 239, 230];
-let CHARS = null;
-const charsImg = PRE.add(new Image());
-charsImg.onload = () => { try { if (!CHARS) buildChars(); if (SPR.sheet) applyChars(SPR.sheet); } catch (e) { console.warn('characters_sheet slicing failed, using spritesheet heroes', e); CHARS = null; } };
-charsImg.onerror = () => { if (!charsImg.fb) { charsImg.fb = 1; charsImg.src = 'characters_sheet.png'; } else console.warn(`${CHARS_SRC} not found — using spritesheet heroes`); };
-charsImg.src = CHARS_SRC;
-function buildChars() {
-  const w0 = charsImg.naturalWidth, h0 = charsImg.naturalHeight, k = w0 / CHARS_BASE;
-  const [c, g] = mk(w0, h0); g.drawImage(charsImg, 0, 0);
-  const d = g.getImageData(0, 0, w0, h0).data;
-  const fg = (x, y) => { const i = (y * w0 + x) * 4; return Math.abs(d[i] - CHARS_KEY[0]) + Math.abs(d[i + 1] - CHARS_KEY[1]) + Math.abs(d[i + 2] - CHARS_KEY[2]) > 70; };
-  const seps = [0, 120, 224, 328, 432, 536, 640, 756].map(v => Math.round(v * k)), pad = Math.round(5 * k);
-  const X0 = Math.round(500 * k), X1 = Math.round(1130 * k), gap = Math.round(10 * k);
-  const rows = [];
-  for (let r = 0; r < 7; r++) {
-    const y0 = seps[r] + pad, y1 = Math.min(h0, seps[r + 1] - pad), runs = [];
-    let cur = null;
-    for (let x = X0; x < X1; x++) {
-      let on = false; for (let y = y0; y < y1; y += 1) if (fg(x, y)) { on = true; break; }
-      if (on) { if (cur && x - cur[1] <= gap) cur[1] = x; else { cur = [x, x]; runs.push(cur); } }
-    }
-    const good = runs.filter(q => q[1] - q[0] > 12 * k);
-    if (good.length !== 4) throw new Error('row ' + r + ' has ' + good.length + ' poses');
-    rows.push(good.map(([a, b]) => {
-      let ya = y1, yb = y0; for (let y = y0; y < y1; y++) for (let x = a; x <= b; x++) if (fg(x, y)) { if (y < ya) ya = y; if (y > yb) yb = y; break; }
-      return [(a - 2) / k, (ya - 2) / k, (b - a + 5) / k, (yb - ya + 5) / k];
-    }));
-  }
-  CHARS = rows;
-}
-function charSetFrom(poses, targetH) {
-  const sc = targetH / Math.max(poses[0][3], poses[1][3]);
-  const s1 = r => sliceFrom(charsImg, CHARS_BASE, r, sc, null, true, CHARS_KEY);
-  const set = { idle: [s1(poses[0])], run: [s1(poses[1])], cover: [s1(poses[2])], shoot: [s1(poses[3])] };
-  set.dead = [deadFrame(set.idle[0])];
-  const l = {}; for (const kk in set) l[kk] = set[kk].map(flipC);
-  return { r: set, l, sheet: true };
-}
-function applyChars(S) {
-  if (!CHARS) return;
-  for (let i = 0; i < ROLES.length && i < CHARS.length; i++) {
-    const P = CHARS[i];
-    S.side.hero[i] = charSetFrom(P, 42);
-    S.role[i] = charSetFrom(P, 30);
-    const idle = P[0], sh = (h, r = idle) => sliceFrom(charsImg, CHARS_BASE, r, h / r[3], null, true, CHARS_KEY);
-    S.big[i] = sh(62); S.card[i] = sh(92);
-    const ph = idle[3] * 0.42, pw = ph * 0.733;
-    S.portrait[i] = sliceFrom(charsImg, CHARS_BASE, [idle[0] + idle[2] / 2 - pw / 2, idle[1], pw, ph], 30 / ph, null, true, CHARS_KEY);
-  }
-  for (const kk in tintCache) delete tintCache[kk];
-}
-
 // ---------------------------------------------------------------- enemies_props_sheet.png (1344x756): Marshal / Guards / Seksak / Hostages (5 poses) + loot & cover (6 items)
 const EP_SRC = 'enemies_props_sheet.png', EP_KEY = [244, 240, 229];
 const EP_SEPS = [0, 192, 348, 503, 638, 756], EP_EDGES = [[262, 450, 660, 870, 1080, 1335], [262, 450, 660, 870, 1080, 1335], [262, 450, 660, 870, 1080, 1335], [262, 450, 660, 870, 1080, 1335], [262, 430, 605, 810, 940, 1110, 1335]];
@@ -801,48 +679,15 @@ function buildEP() {
   });
   EP = rows;
 }
-function epSet(row, refIdx, targetH, map) {
-  const P = EP[row], sc = targetH / P[refIdx][3];
-  const cut = r => sliceFrom(epImg, 1344, r, sc, null, true, EP_KEY);
-  const set = {}; for (const k in map) set[k] = map[k].map(i => cut(P[i]));
-  const l = {}; for (const k in set) l[k] = set[k].map(flipC);
-  return { r: set, l, sheet: true };
-}
 function epItem(i, h) { const r = EP[4][i]; return sliceFrom(epImg, 1344, r, h / r[3], null, true, EP_KEY); }
 function applyEP(S) {
   if (!EP) return;
-  S.side.boss = epSet(0, 0, 60, { idle: [0], tele: [1], run: [2], dash: [2], attack: [3], stun: [4], dead: [4] });
-  S.side.gunman = S.side.thrower = epSet(1, 0, 40, { idle: [0], run: [1], cover: [2], shoot: [2], attack: [3], dead: [4] });
-  S.side.thug = epSet(2, 0, 40, { idle: [0], run: [1], attack: [2], dead: [4] });
-  S.side.seksak = epSet(2, 0, 44, { idle: [0], run: [1], attack: [2], dead: [4] });
-  S.hostage = epSet(3, 2, 38, { tied: [0], tied2: [1], salute: [2], run: [3], thumbs: [4] });
   S.crateH = epItem(0, 17); S.crateS = epItem(1, 17); S.teaFx = epItem(2, 15); S.tea = epItem(2, 11);
   S.gasRed = epItem(3, 22); S.gasBlue = epItem(3, 13); S.cart = epItem(4, 38); S.sandbag = epItem(5, 26);
 }
 function buildSheet() {
-  const C = SHEET.chars, P = SHEET.props, S = {};
-  const KEYS = ['leader', 'osta', 'sniper', 'medic'], TONE = 0.34;
-  const tintSet = (b, col) => { const o = { sheet: true, r: {}, l: {} }; for (const sd of ['r', 'l']) for (const a in b[sd]) o[sd][a] = b[sd][a].map(c => tintCanvas(c, col, TONE)); return o; };
-  const byRole = (mkSet, tintFn) => { const base = KEYS.map(mkSet); return ROLES.map(r => r.tone ? tintFn(base[r.art], r.tone) : base[r.art]); };
-  const tintC = (c, col) => tintCanvas(c, col, TONE);
-  S.role = byRole(k => sheetCharSet(C[k]), tintSet);
-  S.seksak = sheetCharSet(C.seksak);
-  S.thug = sheetCharSet(C.thug);
-  S.thrower = sheetCharSet(C.thug, 'hue-rotate(70deg) saturate(1.3)');
-  S.boss = sheetCharSet(C.boss);
-  S.side = {
-    hero: byRole(k => sheetCharSet({ ...C[k], h: 42 }), tintSet),
-    thug: sheetCharSet({ ...C.thug, h: 40 }),
-    seksak: sheetCharSet({ ...C.seksak, h: 41 }),
-    thrower: sheetCharSet({ ...C.thug, h: 40 }, 'hue-rotate(70deg) saturate(1.3)'),
-    gunman: sheetCharSet({ ...C.thug, h: 40 }, 'hue-rotate(-40deg) saturate(1.6) brightness(0.9)'),
-    boss: sheetCharSet({ ...C.boss, h: 66 }),
-  };
-  S.big = byRole(k => scaleToH(C[k].big, 62), tintC);
-  S.card = byRole(k => scaleToH(C[k].big, 92), tintC);
-  S.portrait = byRole(k => portrait(C[k].big), tintC);
-  S.wali = scaleToH(SHEET.wali, 52);
-  S.waliSmall = scaleToH(SHEET.wali, 34);
+  const P = SHEET.props, S = {};
+  S.big = []; S.card = []; S.portrait = [];   // filled with the 16-bit hero art by nsApplyUI()
   S.cart = scaleToH(P.cart, 38);
   S.crate = scaleToH(P.crate, 18);
   S.clothes = scaleToH(P.clothes, 29);
@@ -851,22 +696,10 @@ function buildSheet() {
   S.teaFx = scaleToH(P.tea, 14);
   S.gasBlue = scaleToH(P.gasBlue, 12);
   S.gasGrey = scaleToH(P.gasGrey, 12);
-  if (CHARS) applyChars(S);
   if (EP) applyEP(S);
   SPR.sheet = S;
 }
 
-function drawFrames(set, anim, t, x, y, facing, scale = 1, alpha = 1) {
-  const arr = (facing < 0 ? set.l : set.r)[anim] || (facing < 0 ? set.l : set.r).idle;
-  const fps = anim === 'run' ? (set.sheet ? 6 : 10) : 3, f = arr[Math.floor(t * fps) % arr.length];
-  if (set.sheet) {
-    if (anim === 'run') y -= Math.round(Math.abs(Math.sin(t * 12)) * 1.5);
-  }
-  const w = f.width * scale, h = f.height * scale;
-  if (alpha < 1) ctx.globalAlpha = alpha;
-  ctx.drawImage(f, Math.round(x - w / 2), Math.round(y - h), Math.round(w), Math.round(h));
-  ctx.globalAlpha = 1;
-}
 function blit(img, x, y, anchorBottom = true) { ctx.drawImage(img, Math.round(x - img.width / 2), Math.round(anchorBottom ? y - img.height : y - img.height / 2)); }
 
 // ---------------------------------------------------------------- draw helpers
@@ -1029,280 +862,7 @@ function explosion(sc, x, y, r, dmg, team, owner, opts = {}) {
   if (!opts.silent) FX.boom(x, y, r * 0.6);
 }
 
-// ---------------------------------------------------------------- squad member
-class Member {
-  constructor(slot, role, region, ctrl) {
-    Object.assign(this, { slot, role, region, ctrl, team: 0, alive: true, x: 0, y: 0, vx: 0, vy: 0, r: 5, facing: 1, aimX: 0, aimY: 0 });
-    this.st = buildStats(role, region); this.hp = this.maxHp = this.st.hp; this.ammo = this.st.mag;
-    this.reloadT = 0; this.fireCd = 0; this.charges = 2; this.abCd = 0; this.abLock = 0; this.stun = 0; this.buffs = {};
-    this.inCover = false; this.cover = null; this.idle = 0; this.mounted = false; this.anim = rnd(0, 1); this.flash = 0; this.talk = 0;
-    this.stats = { shots: 0, hits: 0, dmg: 0, kills: 0 }; this.frames = SPR.region[region];
-    this.ai = { target: null, retarget: 0, abil: rnd(0.3, 1), coverT: 0, point: null, follow: null, ox: 0, oy: 0, hold: null, detT: 0, det: 1, hzT: 0, hz: null };
-  }
-  stat(k) { let v = this.st[k]; for (const id in this.buffs) { const m = this.buffs[id].m[k]; if (m) v *= m; } return v; }
-  get name() { return ROLES[this.role].ar; }
-  get nameEn() { return ROLES[this.role].en; }
-  canAbility() { return this.alive && this.stun <= 0 && this.charges > 0 && this.abLock <= 0; }
-  update(dt, sc) {
-    if (!this.alive) return;
-    this.anim += dt; this.flash = Math.max(0, this.flash - dt); this.talk = Math.max(0, this.talk - dt);
-    this.fireCd = Math.max(0, this.fireCd - dt); this.stun = Math.max(0, this.stun - dt); this.abLock = Math.max(0, this.abLock - dt); this.shotT = Math.max(0, (this.shotT || 0) - dt);
-    if (this.charges < 2) { this.abCd -= dt; if (this.abCd <= 0) { this.charges++; this.abCd = this.charges < 2 ? this.stat('cd') : 0; } }
-    if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) { this.reloadT = 0; this.ammo = this.st.mag; } }
-    for (const id in this.buffs) { this.buffs[id].t -= dt; if (this.buffs[id].t <= 0) delete this.buffs[id]; }
-    let mx = 0, my = 0;
-    if (this.stun <= 0) { const m = this.ctrl ? playerControl(this, dt, sc) : squadAI(this, dt, sc); mx = m[0]; my = m[1]; }
-    if (Math.abs(this.aimX - this.x) > 1) this.facing = Math.sign(this.aimX - this.x);
-    if (this.mounted) { this.inCover = true; this.vx = this.vy = 0; return; }
-    const moving = Math.hypot(mx, my) > 0.1;
-    if (moving) { this.inCover = false; this.cover = null; this.idle = 0; } else this.idle += dt;
-    const spd = this.stat('spd');
-    this.vx = approach(this.vx, mx * spd, 900 * dt); this.vy = approach(this.vy, my * spd * DEPTH, 900 * dt);
-    const bl = sc.move(this, this.vx * dt, this.vy * dt);
-    this.blocked = bl;
-    if (!moving && this.idle > 0.18) this.updateCover(sc);
-  }
-  updateCover(sc) {
-    const c = sc.nearestCover(this.x, this.y, 13);
-    if (!c) { this.inCover = false; this.cover = null; return; }
-    const th = this.threatDir(sc);
-    this.inCover = true; this.cover = c; this.threat = th;
-  }
-  threatDir(sc) {
-    let best = null, bd = 320;
-    for (const e of sc.hostiles(this.team)) { const d = dist(this.x, this.y, e.x, e.y); if (d < bd) { bd = d; best = e; } }
-    if (best) { const d = dist(this.x, this.y, best.x, best.y) || 1; return [(best.x - this.x) / d, (best.y - this.y) / d]; }
-    return [this.facing, 0];
-  }
-  tryFire(sc, tx, ty) {
-    if (!this.alive || this.stun > 0 || this.fireCd > 0 || this.reloadT > 0) return false;
-    if (this.ammo <= 0) { this.startReload(); return false; }
-    this.fireCd = 1 / this.stat('rate'); this.ammo--; this.stats.shots += this.st.pellets; this.shotT = 0.15;
-    let spread = this.stat('spread'); if (Math.hypot(this.vx, this.vy) > 10) spread *= 1.6; else if (this.inCover) spread *= 0.8;
-    const base = Math.atan2(ty - this.y, tx - this.x);
-    for (let i = 0; i < this.st.pellets; i++) castShot(sc, this, this.x + this.facing * 6, this.y, tx, ty, base + rnd(-spread, spread) * Math.PI / 180, this.stat('range'), this.stat('dmg'), '#ffdb73');
-    Snd.gun(this.st.ability === 'butane' ? 'shotgun' : this.st.ability === 'dish' ? 'rifle' : 'pistol');
-    if (this.ammo <= 0) this.startReload();
-    return true;
-  }
-  startReload() { if (this.reloadT > 0 || this.ammo >= this.st.mag || !this.alive) return; this.reloadT = this.stat('reload'); }
-  useAbility(sc, tx, ty) {
-    if (!this.canAbility()) return false;
-    const p = this.stat('power');
-    if (this.st.ability === 'megaphone') {
-      const r = 90 * p * (sc.chase ? 1.3 : 1);
-      for (const h of sc.hostiles(this.team)) if (dist(this.x, this.y, h.x, h.y) <= r) h.stunFor(2.5 * p);
-      FX.ring(this.x, this.y, r, '#fff266', 0.4); FX.text(this.x, this.y - 34, 'ميكروفون!', '#fff266'); Snd.megaphone();
-    } else if (this.st.ability === 'butane') {
-      const d = dist(this.x, this.y, tx, ty), k = Math.min(1, (sc.chase ? 220 : 140) / (d || 1));
-      const lx = this.x + (tx - this.x) * k, ly = this.y + (ty - this.y) * k;
-      lob(sc, this.x, this.y, lx, ly, 0.6, 28, '#d9331a', [6, 9], (x, y) => sc.timers.push({ t: sc.chase ? 0.1 : 0.6, fn: () => explosion(sc, x, y, 48 * p, 70 * p, this.team, this) }));
-      sc.lobs[sc.lobs.length - 1].img = 'gasBlue';
-      FX.text(this.x, this.y - 34, 'بوتاجاز!', '#ff8c33'); Snd.butane();
-    } else if (this.st.ability === 'dish') {
-      const d = dist(this.x, this.y, tx, ty), k = Math.min(1, this.stat('range') * 1.5 / (d || 1));
-      const sx = this.x + (tx - this.x) * k, sy = this.y + (ty - this.y) * k, r = 36 * p;
-      sc.markers.push({ x: sx, y: sy, r, t: 0, d: 1.2 });
-      sc.timers.push({ t: 1.2, fn: () => { FX.beam(sx, sy); explosion(sc, sx, sy, r, 120 * p, this.team, this); } });
-      FX.text(this.x, this.y - 34, 'الدش!', '#66e6ff'); Snd.dish();
-    } else if (this.st.ability === 'tea') {
-      const r = sc.chase ? 200 : 80;
-      for (const a of sc.members) if (a.alive && dist(this.x, this.y, a.x, a.y) <= r) { a.heal(35 * p); a.buffs.tea = { m: { spd: 1.25, rate: 1.3, reload: 0.7 }, t: 6 * p }; }
-      FX.ring(this.x, this.y, r, '#80ff80', 0.4); FX.text(this.x, this.y - 34, 'شاي بالنعناع', '#80ff80'); Snd.tea(); Voice.play('tea');
-      if (SPR.sheet) FX.add({ k: 'img', img: 'teaFx', x: this.x, y: this.y - 40, d: 0.9 });
-    }
-    if (this.charges === 2) this.abCd = this.stat('cd');
-    this.charges--; this.abLock = 0.6; this.talk = 0.6;
-    return true;
-  }
-  refill() { this.charges = 2; this.abCd = 0; if (this.alive) { this.ammo = this.st.mag; this.reloadT = 0; } }
-  takeDamage(a, team, sx, sy) {
-    if (!this.alive || team === this.team) return;
-    if (this.inCover) {
-      const th = this.threat || [this.facing, 0], d = dist(this.x, this.y, sx, sy) || 1;
-      const dot = ((sx - this.x) / d) * th[0] + ((sy - this.y) / d) * th[1];
-      if (this.mounted) a *= 0.6; else if (dot > 0.25) a *= this.cover && this.cover.mult != null ? this.cover.mult : 0.35;
-    }
-    this.hp = Math.max(0, this.hp - a); this.flash = 0.08;
-    if (this.hp <= 0) this.die();
-  }
-  heal(a) { if (this.alive) this.hp = Math.min(this.maxHp, this.hp + a); }
-  stunFor(d) { if (this.alive) { this.stun = Math.max(this.stun, d); this.inCover = false; } }
-  slowFor(f, d) { this.buffs.slow = { m: { spd: f }, t: d }; }
-  knock(ix, iy) { if (this.alive && !this.mounted) { this.vx += ix; this.vy += iy; this.inCover = false; } }
-  die() { this.alive = false; this.inCover = false; this.vx = this.vy = 0; this.buffs = {}; if (this.ai.point) this.ai.point.claim = null; }
-  draw() {
-    const sheet = SPR.sheet, set = sheet ? sheet.role[this.role] : this.frames;
-    const moving = Math.hypot(this.vx, this.vy) > 6;
-    const anim = !this.alive ? 'dead' : (this.inCover && (!this.mounted || !this.shotT)) ? (sheet && this.shotT > 0 ? 'shoot' : 'cover') : moving ? 'run' : this.shotT > 0 ? 'shoot' : 'idle';
-    if (!this.mounted) {
-      shadowOval(this.x, this.y, 6);
-      if (sheet && this.alive) { ctx.strokeStyle = REGIONS[this.region].col; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(Math.round(this.x), Math.round(this.y), 6, 2.2, 0, 0, Math.PI * 2); ctx.stroke(); }
-    }
-    if (this.flash > 0) ctx.filter = 'brightness(3)';
-    else if (this.stun > 0) ctx.filter = 'hue-rotate(200deg) saturate(0.6)';
-    drawFrames(set, anim, this.anim, this.x, this.y + (anim === 'cover' && !sheet ? 2 : 0), this.facing, 1, this.alive ? 1 : 0.6);
-    ctx.filter = 'none';
-    if (!this.alive) return;
-    if (this.buffs.tea) R(ctx, this.x - 1, this.y - 30, 2, 2, '#80ff80');
-    const top = sheet ? 36 : 32;
-    if (this.ctrl) { ctx.fillStyle = this.ctrl === 1 ? '#ffd933' : '#66ccff'; ctx.beginPath(); ctx.moveTo(this.x - 3, this.y - top); ctx.lineTo(this.x + 3, this.y - top); ctx.lineTo(this.x, this.y - top + 4); ctx.fill(); }
-    if (this.hp < this.maxHp) bar(this.x - 8, this.y - top + 4 - (this.ctrl ? 6 : 0), 16, 2, this.hp / this.maxHp, '#59e659');
-    if (this.stun > 0) txt('★', this.x, this.y - 38, { size: 8, color: '#fff24d', align: 'center' });
-  }
-}
-
-function playerInput(pid) {
-  const o = { mx: 0, my: 0, aim: null, fire: false, ab: false, rl: false, sw: 0, order: false };
-  const padIdx = Game.mode === 'coop' ? (pid === 2 ? 0 : -1) : (pid === 1 ? 0 : -1);
-  if (pid === 1) {
-    o.mx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); o.my = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
-    if (Game.mode === 'solo') { o.mx += (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); o.my += (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0); }
-    if (!touchMode) o.aim = [mouse.x, mouse.y];
-    o.fire = mouse.down || keys.Space || keys.KeyJ; o.ab = mouse.rclick || pressed.KeyE || pressed.KeyQ || pressed.KeyK; o.rl = pressed.KeyR;
-    if (pressed.Tab) o.sw = keys.ShiftLeft || keys.ShiftRight ? -1 : 1;
-    o.order = pressed.KeyF;
-    if (touchMode) { o.mx = vpad.sx; o.my = vpad.sy; o.fire = touchFireHeld(); o.ab = vpad.skill; if (vpad.swap) o.sw = 1; }
-  } else {
-    o.mx = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); o.my = (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
-    o.fire = keys.Numpad0 || keys.Slash || keys.ControlRight; o.ab = pressed.Numpad1 || pressed.Period; o.rl = pressed.Numpad2;
-    if (pressed.Numpad3 || pressed.Comma) o.sw = 1;
-  }
-  if (padIdx >= 0 && pads[padIdx].btn) {
-    const p = pads[padIdx];
-    if (Math.abs(p.lx) + Math.abs(p.ly) > 0) { o.mx = p.lx; o.my = p.ly; }
-    if (Math.abs(p.rx) + Math.abs(p.ry) > 0.3) o.padAim = [p.rx, p.ry];
-    o.fire = o.fire || padHeld(padIdx, 7) || padHeld(padIdx, 0); o.ab = o.ab || padJust(padIdx, 1) || padJust(padIdx, 6);
-    o.rl = o.rl || padJust(padIdx, 2); if (padJust(padIdx, 5)) o.sw = 1; if (padJust(padIdx, 4)) o.sw = -1; o.order = o.order || padJust(padIdx, 3);
-  }
-  const l = Math.hypot(o.mx, o.my); if (l > 1) { o.mx /= l; o.my /= l; }
-  return o;
-}
-function assistAim(m, sc, dirx, diry) {
-  let best = null, bs = -1e9; const range = m.stat('range') * (sc.chase ? 1.5 : 1);
-  for (const e of sc.hostiles(m.team)) {
-    const dx = e.x - m.x, dy = e.y - m.y, d = Math.hypot(dx, dy); if (d > range) continue;
-    const s = (dirx * dx + diry * dy) / (d || 1) * 2 - d / range + (e.boss ? 0.3 : 0);
-    if (s > bs && sc.los(m.x, m.y, e.x, e.y)) { bs = s; best = e; }
-  }
-  return best ? [best.x, best.y] : [m.x + dirx * 48, m.y + diry * 48];
-}
-function playerControl(m, dt, sc) {
-  const inp = playerInput(m.ctrl);
-  if (inp.aim) { m.aimX = inp.aim[0] + sc.cam; m.aimY = inp.aim[1]; }
-  else if (inp.padAim) { const a = assistAim(m, sc, inp.padAim[0], inp.padAim[1]); m.aimX = a[0]; m.aimY = a[1]; }
-  else { const l = Math.hypot(inp.mx, inp.my); const a = assistAim(m, sc, l > 0.2 ? inp.mx / l : m.facing, l > 0.2 ? inp.my / l : 0); m.aimX = a[0]; m.aimY = a[1]; }
-  if (inp.fire) m.tryFire(sc, m.aimX, m.aimY);
-  if (inp.ab) m.useAbility(sc, m.aimX, m.aimY);
-  if (inp.rl) m.startReload();
-  return m.mounted ? [0, 0] : [inp.mx, inp.my];
-}
-
-function squadAI(m, dt, sc) {
-  const ai = m.ai;
-  ai.retarget -= dt;
-  if (ai.retarget <= 0 || !ai.target || !ai.target.alive) {
-    ai.retarget = 0.25; ai.target = null; let bd = m.stat('range') * (sc.chase ? 1.5 : 1.25);
-    for (const e of sc.hostiles(m.team)) { let d = dist(m.x, m.y, e.x, e.y); if (e.boss) d *= 0.6; if (d < bd && sc.los(m.x, m.y, e.x, e.y)) { bd = d; ai.target = e; } }
-  }
-  const tg = ai.target;
-  let mx = 0, my = 0;
-  if (!m.mounted) {
-    const anchor = sc.order === 'hold' && ai.hold ? ai.hold : ai.follow && ai.follow.alive ? [ai.follow.x + ai.ox, ai.follow.y + ai.oy] : [m.x, m.y];
-    const leash = sc.order === 'hold' ? 14 : 72, regroup = dist(m.x, m.y, anchor[0], anchor[1]) > leash * 1.6;
-    ai.coverT -= dt;
-    if (ai.coverT <= 0) { ai.coverT = 0.5; if (tg && !regroup) claimCoverPoint(m, sc, anchor, tg); else releasePoint(m); }
-    let dest = anchor;
-    if (ai.point) dest = [ai.point.x, ai.point.y];
-    const atPoint = ai.point && dist(m.x, m.y, dest[0], dest[1]) <= 4;
-    const hunker = tg && !regroup && (m.inCover || (!ai.point && sc.nearestCover(m.x, m.y, 13)));
-    if (!atPoint && !hunker) {
-      const dx = dest[0] - m.x, dy = dest[1] - m.y, d = Math.hypot(dx, dy);
-      if (d > 8) {
-        mx = dx / d; my = dy / d / DEPTH; const l = Math.hypot(mx, my); mx /= l; my /= l;
-        if (ai.detT > 0) { ai.detT -= dt; my = ai.det; mx *= 0.4; }
-        else if (m.blocked && (m.blocked.x || m.blocked.y)) { ai.detT = 0.45; ai.det = Math.random() < 0.5 ? -1 : 1; }
-      }
-    }
-  }
-  // hazard opportunism
-  ai.hzT -= dt;
-  if (ai.hzT <= 0 && sc.hazardTargets) { ai.hzT = 1; ai.hz = sc.hazardTargets(m); }
-  if (ai.hz && !ai.hz.used) { m.aimX = ai.hz.x; m.aimY = ai.hz.y; m.tryFire(sc, ai.hz.x, ai.hz.y); }
-  else if (tg) {
-    ai.hz = null;
-    m.aimX = tg.x + rnd(-6, 6); m.aimY = tg.y + rnd(-4, 4);
-    if (dist(m.x, m.y, tg.x, tg.y) <= m.stat('range') * (sc.chase ? 1.5 : 1)) m.tryFire(sc, m.aimX, m.aimY);
-  } else if (Math.hypot(mx, my) > 0.1) { m.aimX = m.x + mx * 32; m.aimY = m.y + my * 10; }
-  if (m.ammo <= 0) m.startReload();
-  ai.abil -= dt;
-  if (ai.abil <= 0) { ai.abil = 0.6; aiAbility(m, sc, tg); }
-  return [mx, my];
-}
-function aiAbility(m, sc, tg) {
-  if (!m.canAbility()) return;
-  const hs = sc.hostiles(m.team);
-  switch (m.st.ability) {
-    case 'megaphone': if (hs.filter(h => dist(m.x, m.y, h.x, h.y) < (sc.chase ? 110 : 80)).length >= 2 || (tg && tg.boss && dist(m.x, m.y, tg.x, tg.y) < 70)) m.useAbility(sc, m.x, m.y); break;
-    case 'butane': {
-      let best = null, bc = 1;
-      for (const h of hs) { if (dist(m.x, m.y, h.x, h.y) > (sc.chase ? 220 : 140)) continue; const c = hs.filter(o => dist(o.x, o.y, h.x, h.y) < 40).length + (h.boss ? 2 : 0); if (c > bc) { bc = c; best = h; } }
-      if (best) m.useAbility(sc, best.x, best.y); break;
-    }
-    case 'dish': if (tg && (tg.boss || dist(m.x, m.y, tg.x, tg.y) > 110)) m.useAbility(sc, tg.x, tg.y); break;
-    case 'tea': if (sc.members.some(a => a.alive && a.hp / a.maxHp < 0.5 && dist(m.x, m.y, a.x, a.y) < (sc.chase ? 200 : 80))) m.useAbility(sc, m.x, m.y); break;
-  }
-}
-function claimCoverPoint(m, sc, anchor, tg) {
-  let best = null, bs = 1e9;
-  for (const p of sc.coverPoints || []) {
-    if (p.claim && p.claim !== m && p.claim.alive && !p.claim.ctrl) continue;
-    if (dist(p.x, p.y, anchor[0], anchor[1]) > 96) continue;
-    const dx = tg.x - p.x, dy = tg.y - p.y, d = Math.hypot(dx, dy) || 1, facing = (dx / d) * p.px + (dy / d) * p.py;
-    if (facing < 0.1) continue;
-    const s = dist(p.x, p.y, m.x, m.y) + (1 - facing) * 60 + dist(p.x, p.y, anchor[0], anchor[1]) * 0.5;
-    if (s < bs) { bs = s; best = p; }
-  }
-  if (best !== m.ai.point) { releasePoint(m); if (best) { m.ai.point = best; best.claim = m; } }
-}
-function releasePoint(m) { if (m.ai.point && m.ai.point.claim === m) m.ai.point.claim = null; m.ai.point = null; }
-
-// squad manager (shared)
-function makeSquad(spawns) {
-  // solo hero: only the selected character is fielded
-  const mk1 = (slot, i, ctrl) => { const m = new Member(slot, i, Game.loadout[i], ctrl); m.x = spawns[slot][0]; m.y = spawns[slot][1]; m.aimX = m.x + 30; m.aimY = m.y; return m; };
-  const list = [mk1(0, Game.hero || 0, 1)];
-  if (Game.mode === 'coop') list.push(mk1(1, Game.hero2 != null ? Game.hero2 : (Game.hero + 1) % 7, 2));
-  return list;
-}
 function activeOf(sc, pid) { return sc.members.find(m => m.ctrl === pid) || null; }
-function switchMember(sc, pid, dir) {
-  const cur = activeOf(sc, pid), n = sc.members.length, ci = cur ? cur.slot : 0;
-  for (let s = 1; s <= n; s++) {
-    const m = sc.members[((ci + dir * s) % n + n) % n];
-    if (m.alive && !m.ctrl) { if (cur) { cur.ctrl = 0; cur.ai.hold = [cur.x, cur.y]; } m.ctrl = pid; releasePoint(m); Snd.blip(); if (cur && cur.alive) Voice.play('swap'); return true; }
-  }
-  return false;
-}
-const FORM = [[-1, -0.8], [-1, 0.8], [-2, 0], [-2, -1.4]];
-function updateSquad(sc, dt) {
-  const players = Game.mode === 'coop' ? [1, 2] : [1];
-  for (const pid of players) {
-    const a = activeOf(sc, pid);
-    if (!a || !a.alive) { if (a) a.ctrl = 0; switchMember(sc, pid, 1); }
-    const inp = playerInput(pid);
-    if (inp.sw) switchMember(sc, pid, inp.sw);
-    if (inp.order && pid === 1 && !sc.chase) { sc.order = sc.order === 'follow' ? 'hold' : 'follow'; sc.members.forEach(m => { m.ai.hold = [m.x, m.y]; releasePoint(m); }); Banner.set(sc.order === 'follow' ? 'تابعني!' : 'اثبتوا مكانكم!', 0.8); }
-  }
-  const leaders = players.map(p => activeOf(sc, p)).filter(m => m && m.alive);
-  if (!leaders.length) return;
-  let fi = 0;
-  for (const m of sc.members) {
-    if (!m.alive || m.ctrl) continue;
-    const L = leaders[fi % leaders.length], slot = FORM[Math.floor(fi / leaders.length) % FORM.length];
-    m.ai.follow = L; m.ai.ox = slot[0] * 18 * L.facing; m.ai.oy = slot[1] * 18; fi++;
-  }
-}
 
 // ---------------------------------------------------------------- "يا وليّ النِعَم!" Sheikh cameo (side-scroll stage): charge -> cut-in -> screen clear
 const CAMEO_TIME = 1.8, CAMEO_COL = '#C46B43', CAMEO_OLIVE = '#6B705C';
@@ -1327,6 +887,7 @@ function cameoTick(sc, rdt) {
 }
 function cameoImpact(sc) {
   const dir = sc.hero.x;
+  if (sc.actors) { const hf = sc.hero.facing || 1; sc.actors.push({ k: 'sheikh', x: clamp(dir - hf * 34, sc.cam + 26, sc.cam + W - 26), y: GROUND, f: hf, t: 0 }); FX.ring(dir - hf * 34, GROUND - 24, 30, '#bfe8ff', 0.5); }
   for (const e of cameoOnScreen(sc)) {
     if (e.boss) continue;
     e.takeDamage(9999, 0, e.x, e.y); sc.onKill(e, sc.hero); sc.score += 400;             // +500 total with onKill's 100
@@ -1384,8 +945,8 @@ function drawCameo(sc) {
   else {   // procedural dossier fallback
     const g = ctx.createLinearGradient(0, -IH / 2, 0, IH / 2); g.addColorStop(0, '#e9b36b'); g.addColorStop(1, '#8a5a38'); ctx.fillStyle = g; ctx.fillRect(-IW / 2, -IH / 2, IW, IH);
     ctx.globalAlpha = fadeOut * 0.5; ctx.strokeStyle = '#fff2b3'; ctx.lineWidth = 3; for (let r = 0; r < 3; r++) { ctx.beginPath(); ctx.arc(0, 18, 36 + r * 28 + (t * 60) % 28, 0, Math.PI * 2); ctx.stroke(); } ctx.globalAlpha = fadeOut; ctx.lineWidth = 1;
-    const wi = SPR.sheet && SPR.sheet.wali, jump = Math.abs(Math.sin(t * 9)) * 10;
-    if (wi) ctx.drawImage(wi, -wi.width, 62 - wi.height * 2 - jump, wi.width * 2, wi.height * 2); else drawFrames(SPR.wali, 'idle', t, 0, 62 - jump, 1, 3.5);
+    const NA = nsArt(), jump = Math.abs(Math.sin(t * 9)) * 10;
+    if (NA) nsDraw(NA.sheikh.bless, 0, 62 - jump, 1, { sx: 2.4, sy: 2.4 });
     R(ctx, -92, -IH / 2 + 10, 184, 34, '#f4ecd8'); R(ctx, -90, -IH / 2 + 12, 180, 30, '#fbf6e8'); ctx.strokeStyle = CAMEO_COL; ctx.lineWidth = 2; ctx.strokeRect(-92, -IH / 2 + 10, 184, 34); ctx.lineWidth = 1;
     txt('يا وليّ النِعَم!', 0, -IH / 2 + 14, { size: 22, bold: true, align: 'center', color: '#3a1d0e', shadow: false });
   }
@@ -1418,8 +979,7 @@ function drawWali(sc) {
   const slide = t < 0.25 ? -230 + 238 * (t / 0.25) : t > 1.6 ? 8 - 240 * ((t - 1.6) / 0.3) : 8;
   panel(slide, 150, 222, 64, 'rgba(20,14,10,0.95)', '#ffd24d');
   R(ctx, slide + 6, 156, 52, 52, '#f2ebd9');
-  if (SPR.sheet) { const wi = SPR.sheet.wali; ctx.save(); ctx.beginPath(); ctx.rect(slide + 6, 156, 52, 52); ctx.clip(); ctx.drawImage(wi, Math.round(slide + 32 - wi.width / 2), 157); ctx.restore(); }
-  else drawFrames(SPR.wali, 'idle', t, slide + 32, 204, 1, 2);
+  { const NA = nsArt(); if (NA) { ctx.save(); ctx.beginPath(); ctx.rect(slide + 6, 156, 52, 52); ctx.clip(); nsDraw(NA.sheikh.bless, slide + 32, 206, 1, { sx: 1.1, sy: 1.1 }); ctx.restore(); } }
   txt('وليّ النعم', slide + 214, 160, { size: 18, color: '#ffd24d', align: 'right', bold: true });
   txt('سيبوهم عليّا يا رجالة!', slide + 214, 186, { size: 10, align: 'right' });
 }
@@ -1503,14 +1063,6 @@ function fitImage(im) {
 function tintCanvas(c, col, a) { const [t, g] = mk(c.width, c.height); g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = a; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height); return t; }
 const tintCache = {};
 const REGION_TINT = 0.26;
-function heroSideSet(role, region) {
-  const S = SPR.sheet; if (!S) return SPR.region[region];
-  if (!region) return S.side.hero[role];
-  const k = `side${role}_${region}`; if (tintCache[k]) return tintCache[k];
-  const base = S.side.hero[role], out = { sheet: true, r: {}, l: {} };
-  for (const side of ['r', 'l']) for (const a in base[side]) out[side][a] = base[side][a].map(c => tintCanvas(c, REGIONS[region].col, REGION_TINT));
-  return tintCache[k] = out;
-}
 function heroCardArt(role, region) {
   const S = SPR.sheet; if (!S) return null;
   const k = `card${role}_${region}`; if (tintCache[k]) return tintCache[k];
@@ -1719,7 +1271,6 @@ SCENES.SQUAD = {
     ctx.globalAlpha = 0.28; disc(ctx, x + w / 2, fy, 16, '#2b1a0e'); ctx.globalAlpha = 1;
     const art = heroCardArt(i, reg), bob = cursor ? Math.round(Math.sin(this.t * 4) * 1) : 0;
     if (art) ctx.drawImage(art, Math.round(x + w / 2 - art.width / 2), Math.round(fy - art.height) + bob);
-    else drawFrames(SPR.region[reg], 'idle', this.t, x + w / 2, fy - 4, 1, 3);
     ctx.restore();
     R(ctx, x + 5, y + 106, w - 10, 2, REGIONS[reg].col);
     if (is1) { R(ctx, x + 1, y - 12, 22, 12, '#14100c'); R(ctx, x + 2, y - 11, 20, 10, '#3a1c0e'); txt('1P', x + 12, y - 11, { size: 9, bold: true, align: 'center', color: '#ffa04d' }); }
@@ -1977,6 +1528,219 @@ function sideInput(pid = 1) {
   return o;
 }
 
+// ================================================================ 16-BIT CHARACTER SHEETS  (assets/sprites/*.jpg)
+// Every playable / hostile / friendly character is cut from five 4x3 sheets. Each sheet is colour-keyed once on load
+// (near-white R,G,B > 240 -> alpha 0, background + enclosed gaps), every figure is isolated by connected components that
+// fall inside its (row, col) cell, scaled ONCE with a uniform factor per entity (cell aspect ratio is never touched),
+// alpha-thresholded for crisp pixels and then blitted 1:1 with imageSmoothingEnabled = false.
+// heroes_2.jpg is NOT a clean 4x3 grid (8 / 6 / 6 figures per row) so its figures are addressed by explicit rects.
+const NS_FILES = { h1: 'assets/sprites/heroes_1.jpg', h2: 'assets/sprites/heroes_2.jpg', npc: 'assets/sprites/npcs.jpg', boss: 'assets/sprites/bosses.jpg', veh: 'assets/sprites/vehicles.jpg' };
+const NS = { img: {}, art: null, failed: false, tries: 0 };
+for (const k in NS_FILES) NS.img[k] = optImg(NS_FILES[k]);
+
+function nsKeySheet(img) {
+  const w = img.naturalWidth, h = img.naturalHeight, [cv, g] = mk(w, h); g.drawImage(img, 0, 0);
+  const id = g.getImageData(0, 0, w, h), d = id.data, N = w * h, white = new Uint8Array(N);
+  for (let p = 0, q = 0; p < N; p++, q += 4) white[p] = (d[q] > 240 && d[q + 1] > 240 && d[q + 2] > 240) ? 1 : 0;
+  // near-white regions: touching the border = background, enclosed and >= 40px = see-through gap, smaller = highlight (kept)
+  const lab = new Int32Array(N), stack = new Int32Array(N), sizes = [0], border = [0]; let n = 0;
+  for (let s = 0; s < N; s++) {
+    if (!white[s] || lab[s]) continue; n++; let sp = 0, cnt = 0, bd = 0; stack[sp++] = s; lab[s] = n;
+    while (sp) {
+      const p = stack[--sp]; cnt++; const x = p % w, y = (p / w) | 0;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) bd = 1;
+      if (x > 0 && white[p - 1] && !lab[p - 1]) { lab[p - 1] = n; stack[sp++] = p - 1; }
+      if (x < w - 1 && white[p + 1] && !lab[p + 1]) { lab[p + 1] = n; stack[sp++] = p + 1; }
+      if (y > 0 && white[p - w] && !lab[p - w]) { lab[p - w] = n; stack[sp++] = p - w; }
+      if (y < h - 1 && white[p + w] && !lab[p + w]) { lab[p + w] = n; stack[sp++] = p + w; }
+    }
+    sizes.push(cnt); border.push(bd);
+  }
+  for (let p = 0; p < N; p++) if (white[p] && (border[lab[p]] || sizes[lab[p]] >= 40)) d[p * 4 + 3] = 0;
+  for (let pass = 0; pass < 2; pass++) {   // shave the light JPEG halo that hugs the outline
+    const kill = [];
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const p = y * w + x, q = p * 4; if (!d[q + 3] || Math.min(d[q], d[q + 1], d[q + 2]) < 205) continue;
+      if (!d[q - 1] || !d[q + 7] || !d[q - w * 4 + 3] || !d[q + w * 4 + 3]) kill.push(q + 3);
+    }
+    for (const q of kill) d[q] = 0;
+  }
+  g.putImageData(id, 0, 0);
+  // connected figures on a quarter-res mask (3x3 dilated so thin parts stay attached)
+  const w4 = Math.ceil(w / 4), h4 = Math.ceil(h / 4), m4 = new Uint8Array(w4 * h4), md = new Uint8Array(w4 * h4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3]) m4[(y >> 2) * w4 + (x >> 2)] = 1;
+  for (let y = 0; y < h4; y++) for (let x = 0; x < w4; x++) if (m4[y * w4 + x]) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w4 && yy < h4) md[yy * w4 + xx] = 1; }
+  const l4 = new Int32Array(w4 * h4), st4 = new Int32Array(w4 * h4), comps = []; let cn = 0;
+  for (let s = 0; s < w4 * h4; s++) {
+    if (!md[s] || l4[s]) continue; cn++; let sp = 0, cnt = 0, x0 = w4, y0 = h4, x1 = 0, y1 = 0; st4[sp++] = s; l4[s] = cn;
+    while (sp) {
+      const p = st4[--sp]; cnt++; const x = p % w4, y = (p / w4) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w4 || yy >= h4) continue; const pp = yy * w4 + xx; if (md[pp] && !l4[pp]) { l4[pp] = cn; st4[sp++] = pp; } }
+    }
+    comps.push({ id: cn, n: cnt, x0: x0 * 4, y0: y0 * 4, x1: (x1 + 1) * 4, y1: (y1 + 1) * 4 });
+  }
+  return { cv, g, w, h, w4, l4, comps: comps.filter(c => c.n >= 3) };
+}
+
+// (row, col) cell or explicit [x0, y0, x1, y1] rect -> sheet pixels
+function nsRect(K, r) { return r.length === 2 ? [r[1] * K.w / 4, r[0] * K.h / 3, (r[1] + 1) * K.w / 4, (r[0] + 1) * K.h / 3] : r; }
+function nsCut(K, rect) {
+  const sel = new Uint8Array(K.comps.length + 2 + 4096); let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, any = 0;
+  for (const c of K.comps) {
+    const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2;
+    if (cx >= rect[0] && cx < rect[2] && cy >= rect[1] && cy < rect[3]) { sel[c.id] = 1; any = 1; x0 = Math.min(x0, c.x0); y0 = Math.min(y0, c.y0); x1 = Math.max(x1, c.x1); y1 = Math.max(y1, c.y1); }
+  }
+  if (!any) throw new Error('empty sprite cell ' + rect.join(','));
+  x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(K.w, x1); y1 = Math.min(K.h, y1);
+  const w = x1 - x0, h = y1 - y0, id = K.g.getImageData(x0, y0, w, h), d = id.data; let bx0 = w, by0 = h, bx1 = 0, by1 = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const q = (y * w + x) * 4; if (!d[q + 3]) continue;
+    if (!sel[K.l4[((y0 + y) >> 2) * K.w4 + ((x0 + x) >> 2)]]) { d[q + 3] = 0; continue; }
+    if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+  }
+  const cw = bx1 - bx0 + 1, ch = by1 - by0 + 1, [t, tg] = mk(w, h); tg.putImageData(id, 0, 0);
+  const [c, cg] = mk(cw, ch); cg.drawImage(t, bx0, by0, cw, ch, 0, 0, cw, ch);
+  // foot anchor = centre of the lowest quarter of the figure (stable against weapons / flash / dust sticking out)
+  const od = cg.getImageData(0, 0, cw, ch).data; let lo = cw, hi = 0; const y0f = Math.floor(ch * 0.75);
+  for (let y = y0f; y < ch; y++) for (let x = 0; x < cw; x++) if (od[(y * cw + x) * 4 + 3]) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  return { c, w: cw, h: ch, ax: hi >= lo ? (lo + hi) / 2 : cw / 2 };
+}
+function nsScale(src, k) {
+  let w = src.width, h = src.height, cur = src; const tw = Math.max(1, Math.round(w * k)), th = Math.max(1, Math.round(h * k));
+  while (w / 2 >= tw && h / 2 >= th) { const [n, g] = mk(Math.ceil(w / 2), Math.ceil(h / 2)); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, n.width, n.height); cur = n; w = n.width; h = n.height; }
+  const [o, g] = mk(tw, th); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, tw, th);
+  const id = g.getImageData(0, 0, tw, th), d = id.data; for (let i = 3; i < d.length; i += 4) d[i] = d[i] < 100 ? 0 : 255; g.putImageData(id, 0, 0);
+  return o;
+}
+function nsFinish(raw, k, o = {}) {   // uniform scale -> crisp alpha -> pad so the foot anchor sits on the canvas centre line
+  const s = nsScale(raw.c, k), axs = raw.ax * k, pw = 2 * Math.ceil(Math.max(axs, s.width - axs)), [c, g] = mk(pw, s.height);
+  g.imageSmoothingEnabled = false; g.drawImage(s, Math.round(pw / 2 - axs), 0);
+  const fr = { c, w: pw, h: s.height, nat: o.nat || 1 };
+  if (o.gun) {   // barrel tip = right-most dark pixel in the arm band (guns are dark metal); relative to the foot anchor
+    const d = g.getImageData(0, 0, pw, s.height).data; let mx = -1, ys = 0, yn = 0;
+    for (let y = Math.floor(s.height * 0.15); y < Math.floor(s.height * 0.66); y++) for (let x = 0; x < pw; x++) { const q = (y * pw + x) * 4; if (d[q + 3] && d[q] + d[q + 1] + d[q + 2] < 330) { if (x > mx) { mx = x; ys = y; yn = 1; } else if (x === mx) { ys += y; yn++; } } }
+    if (mx >= 0) fr.mz = [mx + 1 - pw / 2, ys / yn - s.height];
+  }
+  return fr;
+}
+function nsEntity(K, spec) {
+  const raw = {}; for (const n in spec.f) raw[n] = nsCut(K, nsRect(K, spec.f[n]));
+  const R0 = raw[spec.ref], k = spec.h ? spec.h / R0.h : spec.w / R0.w, out = { k, raw };
+  for (const n in raw) out[n] = nsFinish(raw[n], k, { nat: spec.nat && spec.nat[n], gun: spec.gun && spec.gun.includes(n) });
+  return out;
+}
+
+// ---- sheet -> entity map -------------------------------------------------------------------------------------------
+// heroes_2.jpg figures (not a grid): explicit rects around each figure
+const NS_H2 = {
+  sniperAim: [50, 140, 410, 460], sniperSalute: [380, 70, 640, 460], demoRun: [660, 95, 1005, 460], demoWin: [1005, 75, 1300, 460],
+  dualJump: [1325, 100, 1665, 410], dualV: [1665, 75, 1920, 460], vetRun: [1960, 100, 2275, 460], vetSalute: [2275, 75, 2540, 460],
+  borai1: [60, 510, 442, 960], borai2: [442, 505, 830, 960], cleaver: [930, 575, 1379, 960], cleaverHurt: [1379, 600, 1700, 960], chair: [1780, 515, 2169, 960], chairFall: [2169, 600, 2520, 960],
+  mktAtk: [55, 1005, 505, 1400], mktHurt: [505, 1030, 820, 1400], mechAtk: [940, 1010, 1290, 1400], mechHurt: [1290, 1040, 1670, 1400], crowAtk: [1800, 1050, 2169, 1400], crowHurt: [2169, 1055, 2520, 1400],
+};
+// state -> frame key per hero role (missing frames are made procedurally: crouch = squash, dead = lying flat)
+const NS_HF = [
+  { idle: 'idle', run: 'run', shoot: 'idle', crouch: 'cover', melee: 'idle', throw: 'idle', victory: 'victory' },
+  { idle: 'run', run: 'run', shoot: 'run', crouch: 'run', melee: 'run', throw: 'run', victory: 'victory' },
+  { idle: 'idle', run: 'run', shoot: 'idle', crouch: 'idle', melee: 'melee', throw: 'melee', victory: 'victory' },
+  { idle: 'idle', run: 'aim', shoot: 'aim', crouch: 'aim', melee: 'aim', throw: 'aim', victory: 'idle' },
+  { idle: 'idle', run: 'run', shoot: 'idle', crouch: 'idle', melee: 'idle', throw: 'throw', victory: 'victory' },
+  { idle: 'idle', run: 'run', shoot: 'run', crouch: 'run', melee: 'run', throw: 'run', victory: 'idle' },
+  { idle: 'jump', run: 'jump', shoot: 'jump', crouch: 'jump', melee: 'jump', throw: 'jump', victory: 'idle' },
+];
+const NS_HERO_H = 36;   // standing hero, game px
+const NS_DEF = {
+  // role index -> sheet / frames.  Roles: 0 Shams (Hero 1 leader) · 1 Salama (Hero 5 demolitions) · 2 Sabeto (Hero 3 fast fighter) · 3 Abdo (Hero 4 sniper) · 4 Ge'eidy (Hero 2 heavy gunner) · 5 Awad (Hero 7 veteran) · 6 Sambo (Hero 6 dual-blade)
+  hero: [
+    { k: 'h1', ref: 'idle', h: NS_HERO_H, f: { idle: [0, 0], run: [0, 1], cover: [0, 2], victory: [0, 3] }, gun: ['idle', 'run', 'cover'] },
+    { k: 'h2', ref: 'victory', h: NS_HERO_H, f: { run: NS_H2.demoRun, victory: NS_H2.demoWin }, gun: [] },
+    { k: 'h1', ref: 'idle', h: NS_HERO_H, f: { idle: [2, 0], run: [2, 1], melee: [2, 2], victory: [2, 3] }, gun: ['idle', 'run'] },
+    { k: 'h2', ref: 'idle', h: NS_HERO_H, f: { idle: NS_H2.sniperSalute, aim: NS_H2.sniperAim }, gun: ['aim'] },
+    { k: 'h1', ref: 'idle', h: NS_HERO_H + 1, f: { idle: [1, 0], run: [1, 1], throw: [1, 2], victory: [1, 3] }, gun: ['idle', 'run'] },
+    { k: 'h2', ref: 'idle', h: NS_HERO_H, f: { idle: NS_H2.vetSalute, run: NS_H2.vetRun }, gun: ['run'] },
+    { k: 'h2', ref: 'idle', h: NS_HERO_H, f: { idle: NS_H2.dualV, jump: NS_H2.dualJump }, gun: [] },
+  ],
+  soldier: { k: 'npc', ref: 'walk', h: 36, f: { walk: [0, 0], shoot: [0, 1], panic: [0, 2], ko: [0, 3] }, gun: ['walk', 'shoot'] },
+  hostage: { k: 'npc', ref: 'salute', h: 36, f: { tied: [1, 0], salute: [1, 1], gift: [1, 2], run: [1, 3] } },
+  sheikh: { k: 'npc', ref: 'bless', h: 44, f: { blast: [2, 0], bless: [2, 1] } },
+  thief: { k: 'npc', ref: 'sack', h: 34, f: { sack: [2, 2], startled: [2, 3] } },
+  // stage thugs: atk = idle + attack pose, hurt = hit / knocked pose
+  thugs: {
+    market: { k: 'h2', ref: 'atk', h: 37, f: { atk: NS_H2.mktAtk, hurt: NS_H2.mktHurt } },
+    mech: { k: 'h2', ref: 'atk', h: 37, f: { atk: NS_H2.mechAtk, hurt: NS_H2.mechHurt } },
+    crow: { k: 'h2', ref: 'atk', h: 36, f: { atk: NS_H2.crowAtk, hurt: NS_H2.crowHurt } },
+    cleaver: { k: 'h2', ref: 'atk', h: 40, f: { atk: NS_H2.cleaver, hurt: NS_H2.cleaverHurt } },
+    chair: { k: 'h2', ref: 'atk', h: 38, f: { atk: NS_H2.chair, hurt: NS_H2.chairFall } },
+  },
+  bosses: {
+    shahin: { k: 'boss', ref: 'idle', h: 66, f: { idle: [0, 0], swing: [0, 1], barrel: [0, 2], dead: [0, 3] }, nat: { swing: -1 } },
+    winch: { k: 'boss', ref: 'idle', h: 66, f: { idle: [1, 0], lift: [1, 1], throw: [1, 2], dead: [1, 3] } },
+    hank: { k: 'boss', ref: 'idle', h: 62, f: { idle: [2, 0], smash: [2, 1], throw: [2, 2], dead: [2, 3] } },
+    borai: { k: 'h2', ref: 'point', h: 62, f: { point: NS_H2.borai1, rocket: NS_H2.borai2 } },
+  },
+  veh: {
+    tuk: { k: 'veh', ref: 'drive', w: 54, f: { drive: [0, 0], duck: [0, 2] } },
+    pickup: { k: 'veh', ref: 'gun', w: 76, f: { gun: [0, 1] } },
+    jeep: { k: 'veh', ref: 'cheer', w: 60, f: { cheer: [0, 3] } },
+    balc: { k: 'veh', ref: 'bucket', w: 50, f: { laundry: [1, 0], bucket: [1, 1], pour: [1, 2], wave: [1, 3] } },
+    pigeon: { k: 'veh', ref: 'parcel', w: 30, f: { parcel: [2, 0], tea: [2, 1] } },
+    courier: { k: 'veh', ref: 'run', h: 30, f: { run: [2, 2], cheer: [2, 3] } },
+  },
+};
+function nsBuild() {
+  const K = {}; for (const k in NS.img) K[k] = nsKeySheet(NS.img[k]);
+  const A = { K, hero: NS_DEF.hero.map(s => nsEntity(K[s.k], s)), thugs: {}, bosses: {}, veh: {}, card: [], big: [], portrait: [] };
+  A.soldier = nsEntity(K.npc, NS_DEF.soldier); A.hostage = nsEntity(K.npc, NS_DEF.hostage); A.sheikh = nsEntity(K.npc, NS_DEF.sheikh); A.thief = nsEntity(K.npc, NS_DEF.thief);
+  for (const n in NS_DEF.thugs) A.thugs[n] = nsEntity(K[NS_DEF.thugs[n].k], NS_DEF.thugs[n]);
+  for (const n in NS_DEF.bosses) A.bosses[n] = nsEntity(K[NS_DEF.bosses[n].k], NS_DEF.bosses[n]);
+  for (const n in NS_DEF.veh) A.veh[n] = nsEntity(K[NS_DEF.veh[n].k], NS_DEF.veh[n]);
+  A.hero.forEach((E, i) => {   // UI art: standing frame at card / big size, head crop for portraits
+    const st = E.raw.idle || E.raw.victory, kk = h => h / st.h;
+    A.card[i] = nsFinish(st, kk(92)).c; A.big[i] = nsFinish(st, kk(62)).c;
+    const hh = Math.round(st.h * 0.36), hw = Math.min(st.w, Math.round(st.h * 0.42)), [pc, pg] = mk(hw, hh); pg.drawImage(st.c, Math.round(st.ax - hw / 2), 0, hw, hh, 0, 0, hw, hh);
+    A.portrait[i] = nsScale(pc, 30 / hh);
+  });
+  for (const k in K) { K[k].cv.width = K[k].cv.height = 1; }   // release the full-size keyed sheets
+  delete A.K; for (const E of [...A.hero, A.soldier, A.hostage, A.sheikh, A.thief, ...Object.values(A.thugs), ...Object.values(A.bosses), ...Object.values(A.veh)]) delete E.raw;
+  return A;
+}
+function nsArt() {
+  if (NS.art) return NS.art; if (NS.failed) return null;
+  for (const k in NS.img) { if (NS.img[k].ok) continue; if (NS.img[k].complete && !NS.img[k].naturalWidth) { NS.failed = true; console.error('character sheet missing: ' + NS_FILES[k]); } return null; }
+  try { NS.art = nsBuild(); } catch (e) { NS.failed = true; console.error('character sheets failed to build', e); }
+  return NS.art;
+}
+function nsApplyUI() {   // hero cards / big art / portraits used by the HUD, select screens and results
+  const S = SPR.sheet, A = NS.art; if (!S || !A || NS.ui) return;
+  for (let i = 0; i < A.hero.length; i++) { S.card[i] = A.card[i]; S.big[i] = A.big[i]; S.portrait[i] = A.portrait[i]; }
+  NS.ui = true; for (const k in tintCache) delete tintCache[k];
+}
+const nsPoll = setInterval(() => { nsArt(); nsApplyUI(); if ((NS.art && NS.ui) || NS.failed) clearInterval(nsPoll); }, 60);
+
+// ---- drawing ---------------------------------------------------------------------------------------------------------
+// o: dx, dy (px), rot (rad, screen space, about the feet), sx, sy (squash about the feet), a (alpha)
+function nsDraw(fr, x, y, facing, o = {}) {
+  if (!fr) return;
+  ctx.save(); ctx.imageSmoothingEnabled = false;
+  ctx.translate(Math.round(x + (o.dx || 0)), Math.round(y + (o.dy || 0)));
+  if (o.rot) { const pv = o.piv || 0; ctx.translate(0, -pv); ctx.rotate(o.rot); ctx.translate(0, pv); }
+  ctx.scale((facing < 0 ? -1 : 1) * fr.nat * (o.sx || 1), o.sy || 1);   // flip horizontally when facing left
+  if (o.a != null && o.a < 1) ctx.globalAlpha *= Math.max(0, o.a);
+  ctx.drawImage(fr.c, -(fr.c.width >> 1), -fr.c.height);
+  ctx.restore();
+}
+function nsFlash(x, y, dx, dy, big = 1) {   // muzzle flash star along (dx, dy)
+  const t = performance.now() / 1000, j = 0.8 + 0.4 * Math.abs(Math.sin(t * 90)), a = Math.atan2(dy, dx), L = 9 * big * j;
+  ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.rotate(a);
+  ctx.fillStyle = '#ff9a2e'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L * 0.4, -3.4 * big); ctx.lineTo(L, 0); ctx.lineTo(L * 0.4, 3.4 * big); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff4b0'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L * 0.3, -1.8 * big); ctx.lineTo(L * 0.62, 0); ctx.lineTo(L * 0.3, 1.8 * big); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function nsDust(e, dt, x, y, facing) {   // footfall puffs while running on the ground
+  e.dustT = (e.dustT || 0) - dt; if (e.dustT > 0) return; e.dustT = 0.1;
+  FX.add({ k: 'p', x: x - facing * 4 + rnd(-2, 2), y: y - 1, vx: -facing * rnd(10, 36), vy: rnd(-26, -8), col: Math.random() < 0.5 ? '#cdb98f' : '#a99872', d: 0.32 });
+}
+
 class SideHero {
   constructor(role, region, pid = 1) {
     Object.assign(this, { role, region, pid, team: 0, alive: true, x: 60, y: GROUND, vx: 0, vy: 0, onGround: true, facing: 1, crouch: false, aim: [1, 0] });
@@ -1994,7 +1758,7 @@ class SideHero {
   gun() { const [ax, ay] = this.aim; const gy = this.y - (this.crouch ? 10 : 19); return [this.x + ax * 10 + (ax === 0 ? this.facing * 2 : 0), gy + ay * 10]; }
   update(dt, sc) {
     this.anim += dt; this.flash = Math.max(0, this.flash - dt); this.inv = Math.max(0, this.inv - dt); this.talk = Math.max(0, this.talk - dt);
-    this.fireCd = Math.max(0, this.fireCd - dt); this.fireT = Math.max(0, this.fireT - dt); this.mouseT = Math.max(0, this.mouseT - dt);
+    this.fireCd = Math.max(0, this.fireCd - dt); this.fireT = Math.max(0, this.fireT - dt); this.mouseT = Math.max(0, this.mouseT - dt); this.actT = Math.max(0, (this.actT || 0) - dt);
     for (const id in this.buffs) { this.buffs[id].t -= dt; if (this.buffs[id].t <= 0) delete this.buffs[id]; }
     if (this.charges < this.maxCh) { this.abCd -= dt; if (this.abCd <= 0) { this.charges++; this.abCd = this.charges < this.maxCh ? this.stat('cd') : 0; } }
     if (!this.alive) { this.deadT += dt; this.vy += GRAV * dt; sc.moveBody(this, this.vx * dt, this.vy * dt); this.vx *= 0.9; return; }
@@ -2014,6 +1778,7 @@ class SideHero {
     this.vy += GRAV * dt;
     sc.moveBody(this, this.vx * dt, this.vy * dt);
     this.x = clamp(this.x, sc.cam + 10, sc.cam + W - 10);
+    if (this.onGround && !this.crouch && Math.abs(this.vx) > 20) nsDust(this, dt, this.x, this.y, this.facing);
     // 8-direction aim
     let ax = this.facing, ay = 0;
     if (inp.up) { ay = -1; ax = inp.mx || 0; }
@@ -2049,6 +1814,7 @@ class SideHero {
   special(sc) {
     if (this.charges <= 0) return;
     const p = this.stat('power'), ab = ROLES[this.role].sab || this.st.ability;
+    this.actT = 0.3; this.actK = (ab === 'dash' || ab === 'sabre') ? 'melee' : (ab === 'dynamite' || ab === 'molotov' || ab === 'butane') ? 'throw' : null; if (!this.actK) this.actT = 0;
     if (ab === 'dynamite' || ab === 'molotov') {
       sc.grenades.push({ x: this.x + this.facing * 8, y: this.y - 22, vx: this.facing * 200 + this.vx * 0.5, vy: -250, t: 0, owner: this, p: p * (ab === 'dynamite' ? 1.1 : 0.9) });
       FX.text(this.x, this.y - 46, ab === 'dynamite' ? 'ديناميت!' : 'مولوتوف!', '#ff8c33'); Snd.butane();
@@ -2094,21 +1860,33 @@ class SideHero {
   knock(ix) { this.vx += ix; }
   draw() {
     if (this.inTuk) return;
-    const S = SPR.sheet, set = S ? heroSideSet(this.role, this.region) : SPR.region[this.region], sc = S ? 1 : 1.7;
-    const anim = !this.alive ? 'dead' : this.crouch ? 'cover' : !this.onGround ? 'run' : this.fireT > 0 ? 'shoot' : Math.abs(this.vx) > 5 ? 'run' : 'idle';
     shadowOval(this.x, this.y, 9, 3);
     ctx.strokeStyle = REGIONS[this.region].col; ctx.beginPath(); ctx.ellipse(Math.round(this.x), this.y, 9, 3, 0, 0, Math.PI * 2); ctx.stroke();
-    if (this.inv > 0 && Math.floor(this.inv * 20) % 2) ctx.globalAlpha = 0.5;
+    const A = nsArt(); if (!A) return;
+    const E = A.hero[this.role], T = NS_HF[this.role], f = this.facing, t = this.anim, win = !!(scene && scene.finished) && this.alive;
+    const air = !this.onGround && this.alive;
+    const st = !this.alive ? 'idle' : win ? 'victory' : this.actT > 0 ? this.actK : this.crouch ? 'crouch' : air ? 'run' : this.fireT > 0 ? 'shoot' : Math.abs(this.vx) > 5 ? 'run' : 'idle';
+    const key = T[st], fr = E[key] || E.idle || E.run, o = { piv: 12 };
+    if (!this.alive) { o.rot = -f * (Math.PI / 2) * Math.min(1, this.deadT * 5); o.dy = -4 * Math.min(1, this.deadT * 5); o.piv = 0; o.a = clamp(1 - (this.deadT - 2.5) / 0.8, 0.25, 0.8); }
+    else if (st === 'crouch') { if (key !== 'cover') { o.sy = 0.78; o.sx = 1.06; } }
+    else if (st === 'run' && !air) { o.dy = -Math.abs(Math.sin(t * 12)) * 2; o.rot = Math.sin(t * 12) * 0.06; }
+    else if (st === 'idle') { o.sy = 1 + Math.sin(t * 6) * 0.025; }   // breathing
+    else if (st === 'shoot') { o.dx = -f * (this.fireT / 0.15) * 2; }
+    else if (st === 'melee') { o.dx = f * 3; }
+    else if (st === 'victory') { o.dy = -Math.abs(Math.sin(t * 5)) * 1.5; }
+    if (this.alive && (st === 'shoot' || st === 'run' || st === 'idle') && this.aim[1] !== 0) o.rot = (o.rot || 0) + this.aim[1] * f * (this.aim[0] === 0 ? 0.9 : 0.45);
+    if (this.inv > 0 && Math.floor(this.inv * 20) % 2) o.a = 0.5;
     if (this.flash > 0) ctx.filter = 'brightness(3)';
-    drawFrames(set, anim, !this.onGround ? 0 : this.anim, this.x, this.y, this.facing, sc, this.alive ? ctx.globalAlpha : 0.7);
-    ctx.filter = 'none'; ctx.globalAlpha = 1;
+    nsDraw(fr, this.x, this.y, f, o);
+    ctx.filter = 'none';
     if (!this.alive) return;
-    // aim indicator (gun barrel) for up / diagonal / down shots
-    if (this.aim[1] !== 0) {
-      const [gx, gy] = this.gun();
-      ctx.strokeStyle = '#26262b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(this.x, this.y - (this.crouch ? 10 : 19)); ctx.lineTo(gx, gy); ctx.stroke();
+    if (this.fireT > 0.06) {   // muzzle flash at the barrel tip
+      let [fx, fy] = this.gun();
+      if (this.aim[1] === 0 && fr.mz && st !== 'crouch') { fx = this.x + f * fr.nat * fr.mz[0] + (o.dx || 0); fy = this.y + fr.mz[1]; }
+      nsFlash(fx, fy, this.aim[0] || f, this.aim[1]);
     }
-    ctx.fillStyle = this.pid === 2 ? '#66ccff' : '#ffd933'; txt(`${this.pid}P`, this.x, this.y - 62, { size: 7, align: 'center', color: ctx.fillStyle }); ctx.fillStyle = this.pid === 2 ? '#66ccff' : '#ffd933'; ctx.beginPath(); ctx.moveTo(this.x - 3, this.y - 52); ctx.lineTo(this.x + 3, this.y - 52); ctx.lineTo(this.x, this.y - 48); ctx.fill();
+    const top = this.y - fr.h - 6;
+    ctx.fillStyle = this.pid === 2 ? '#66ccff' : '#ffd933'; txt(`${this.pid}P`, this.x, top - 8, { size: 7, align: 'center', color: ctx.fillStyle }); ctx.beginPath(); ctx.moveTo(this.x - 3, top); ctx.lineTo(this.x + 3, top); ctx.lineTo(this.x, top + 4); ctx.fill();
   }
 }
 
@@ -2116,7 +1894,7 @@ class SideEnemy {
   constructor(kind, x, y = GROUND) {
     const D = { thug: [40, 62], seksak: [60, 44], thrower: [35, 50], gunman: [35, 48], sniper: [34, 0] }[kind];
     Object.assign(this, { kind, x, y, vx: 0, vy: 0, onGround: true, team: 1, alive: true, hp: D[0], max: D[0], spd: D[1], facing: -1, state: 'walk', st: 0, atkCd: rnd(0.4, 1.2), stun: 0, slow: 1, slowT: 0, anim: rnd(0, 1), flash: 0, deadT: 0, r: 8 });
-    this.shield = kind === 'seksak' ? 80 : 0;
+    this.shield = kind === 'seksak' ? 80 : 0; this.vi = Math.floor(x / 7) & 1;
   }
   box() { return { x: this.x - 7, y: this.y - 30, w: 14, h: 30 }; }
   update(dt, sc) {
@@ -2149,6 +1927,7 @@ class SideEnemy {
     const bl = sc.moveBody(this, this.vx * dt, this.vy * dt);
     if (bl.x && this.onGround && mx) { this.vy = -290; this.onGround = false; }
     this.moving = Math.abs(this.vx) > 4;
+    if (this.moving && this.onGround) nsDust(this, dt, this.x, this.y, this.facing);
   }
   attack(sc, h) {
     this.atkCd = { thug: 1.0, seksak: 1.2, thrower: 2.2, gunman: 1.5, sniper: 2.7 }[this.kind];
@@ -2179,23 +1958,41 @@ class SideEnemy {
   knock(ix, iy) { this.kx = (this.kx || 0) + ix; if (iy) this.vy += iy; }
   heal() { }
   draw() {
-    const S = SPR.sheet, sn = this.kind === 'sniper', set = S ? S.side[sn ? 'gunman' : this.kind] : SPR[this.kind === 'gunman' || sn ? 'thug' : this.kind], sc = S ? 1 : 1.7;
+    const A = nsArt(), sn = this.kind === 'sniper';
     const a = this.alive ? 1 : clamp(1 - (this.deadT - 1.2) / 0.5, 0, 1);
     if (a <= 0) return;
     shadowOval(this.x, this.y, 8, 3);
+    if (!A) return;
     if (sn && this.alive && this.state === 'windup') { ctx.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(this.st * 22)); ctx.strokeStyle = '#ff2a2a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(this.x + this.facing * 9, this.y - 20); ctx.lineTo(this.aimX, this.aimY); ctx.stroke(); ctx.globalAlpha = 1; }
     if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (this.state === 'windup') ctx.filter = 'brightness(1.5) sepia(0.8)'; else if (this.slowT > 0) ctx.filter = 'hue-rotate(60deg)'; else if (sn) ctx.filter = 'hue-rotate(160deg) saturate(1.3) brightness(0.92)';
-    let anim = !this.alive ? 'dead' : this.state === 'windup' || this.state === 'recover' ? (this.kind === 'gunman' || sn ? 'shoot' : 'attack') : this.moving ? 'run' : 'idle';
-    if (S && S.crateH && this.alive && this.kind === 'gunman' && anim === 'idle') anim = 'cover';   // crouch behind sandbags while holding position
-    const spun = !this.alive && this.spin && !this.onGround; if (spun) { ctx.save(); ctx.translate(this.x, this.y - 14); ctx.rotate(this.deadT * 16 * this.spin); ctx.translate(-this.x, -(this.y - 14)); }
-    if (!(this.kind === 'thug' && ENEMY_SKIN[currentStage] && drawSkinEnemy(this, a))) drawFrames(set, anim, this.anim, this.x, this.y, this.facing, sc, a);
-    if (spun) ctx.restore();
+    const gun = this.kind === 'gunman' || sn, t = this.anim, f = this.facing, o = { a }, atk = this.state === 'windup' || this.state === 'recover';
+    let fr;
+    if (gun) {   // soldiers: walk / shoot / panic (stunned) / knocked out
+      const E = A.soldier;
+      fr = !this.alive ? E.ko : this.stun > 0 ? E.panic : atk ? E.shoot : E.walk;
+      if (!this.alive) { o.dy = this.onGround ? 0 : -2; }
+      else if (this.stun > 0) o.dx = Math.sin(t * 40) * 1;
+      else if (atk) o.dx = this.state === 'recover' ? -f * 2 * Math.max(0, 1 - this.st / 0.2) : 0;
+      else if (this.moving) { o.dy = -Math.abs(Math.sin(t * 11)) * 1.6; o.rot = Math.sin(t * 11) * 0.05; o.piv = 12; }
+      else o.sy = 1 + Math.sin(t * 6) * 0.025;
+    } else {   // thugs / thrower / chair thug: attack pose + hurt pose, animated procedurally
+      const v = this.kind === 'seksak' ? 'chair' : this.kind === 'thrower' ? 'market' : currentStage === 2 ? 'market' : currentStage === 4 ? 'mech' : this.vi ? 'crow' : 'cleaver', E = A.thugs[v];
+      fr = (!this.alive || this.stun > 0) ? E.hurt : E.atk;
+      if (!this.alive) { if (v !== 'chair' && v !== 'crow') { o.rot = -f * 1.35 * Math.min(1, this.deadT * 6); o.dy = -3; } }
+      else if (this.stun > 0) o.dx = Math.sin(t * 40) * 1;
+      else if (this.state === 'windup') { const k = Math.min(1, this.st / 0.35); o.dx = -f * 3 * k; o.rot = -f * 0.12 * k; o.piv = 14; }
+      else if (this.state === 'recover') { o.dx = f * 4 * Math.max(0, 1 - this.st / 0.3); o.rot = f * 0.14 * Math.max(0, 1 - this.st / 0.3); o.piv = 14; }
+      else if (this.moving) { o.dy = -Math.abs(Math.sin(t * 11)) * 1.8; o.rot = Math.sin(t * 11) * 0.05; o.piv = 12; }
+      else o.sy = 1 + Math.sin(t * 6) * 0.025;
+    }
+    const spun = !this.alive && this.spin && !this.onGround; if (spun) { o.rot = (o.rot || 0) + this.deadT * 16 * this.spin; o.piv = 14; }
+    nsDraw(fr, this.x, this.y, f, o);
     ctx.filter = 'none';
+    if (this.alive && gun && this.state === 'recover' && this.st < 0.12 && fr.mz) nsFlash(this.x + f * fr.nat * fr.mz[0], this.y + fr.mz[1], f, 0);
     if (!this.alive) return;
-    if ((this.kind === 'gunman' || sn) && !(SPR.sheet && SPR.sheet.crateH)) { R(ctx, this.x + this.facing * 6 - 3, this.y - 20, 8, 2, '#222'); }
-    if (this.hp < this.max) bar(this.x - 9, this.y - 46, 18, 2, this.hp / this.max, '#e64033');
-    if (this.shield > 0) bar(this.x - 9, this.y - 43, 18, 1, this.shield / 80, '#d9dde6');
-    if (this.stun > 0) txt('★★', this.x, this.y - 56, { size: 8, color: '#fff24d', align: 'center' });
+    if (this.hp < this.max) bar(this.x - 9, this.y - fr.h - 6, 18, 2, this.hp / this.max, '#e64033');
+    if (this.shield > 0) bar(this.x - 9, this.y - fr.h - 3, 18, 1, this.shield / 80, '#d9dde6');
+    if (this.stun > 0) txt('★★', this.x, this.y - fr.h - 12, { size: 8, color: '#fff24d', align: 'center' });
   }
 }
 
@@ -2260,18 +2057,23 @@ class SideBoss {
   knock() { }
   heal() { }
   draw() {
-    const S = SPR.sheet, set = S ? S.side.boss : SPR.boss, sc = S ? 1 : 2.6;
     shadowOval(this.x, this.y, 16, 4);
     if (this.bs === 'tele') { ctx.globalAlpha = 0.3 + 0.5 * Math.abs(Math.sin(this.bt * 18)); R(ctx, Math.min(this.x, this.x + this.facing * 300), this.y - 6, 300, 4, '#ff2619'); ctx.globalAlpha = 1; }
+    const A = nsArt(); if (!A) return;
+    const E = A.bosses.borai, t = this.anim, f = this.facing, o = { piv: 20 };
+    const hit = this.bs === 'crashed' || this.bs === 'stagger' || this.stun > 0, atk = this.state === 'windup' || this.state === 'recover' || this.bs === 'throw' || this.bs === 'summon' || this.bs === 'tele';
+    const fr = (this.alive && (this.bs === 'throw' || this.bs === 'summon')) ? E.rocket : E.point;   // rocket launcher while shooting / calling guards
+    if (!this.alive) { o.rot = -f * (Math.PI / 2) * Math.min(1, this.deadT * 3); o.dy = -6 * Math.min(1, this.deadT * 3); o.piv = 0; o.a = clamp(1 - (this.deadT - 2) / 0.6, 0, 1); }
+    else if (hit) { o.rot = -f * 0.22; o.dx = Math.sin(t * 40) * 1.2; }
+    else if (this.bs === 'dash') { o.rot = f * 0.2; o.dx = f * 2; if (Math.random() < 0.5) FX.add({ k: 'p', x: this.x - f * 14, y: this.y - 2, vx: -f * rnd(30, 80), vy: rnd(-40, -10), col: '#b9a982', d: 0.4 }); }
+    else if (this.bs === 'tele') { o.sy = 1 + Math.sin(this.bt * 20) * 0.04; }
+    else if (atk) { const k = this.state === 'windup' ? Math.min(1, this.st / 0.55) : 0; o.dx = -f * 3 * k; o.rot = -f * 0.1 * k; }
+    else if (this.moving) { o.dy = -Math.abs(Math.sin(t * 9)) * 2; o.rot = Math.sin(t * 9) * 0.04; if (Math.random() < 0.15) FX.add({ k: 'p', x: this.x - f * 6, y: this.y - 1, vx: -f * rnd(10, 36), vy: rnd(-26, -8), col: '#b9a982', d: 0.35 }); }
+    else o.sy = 1 + Math.sin(t * 6) * 0.02;
     if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (['tele', 'summon', 'throw'].includes(this.bs) || this.state === 'windup') ctx.filter = 'brightness(1.3) sepia(0.5)';
-    let anim = !this.alive ? 'dead' : this.moving ? 'run' : 'idle';
-    if (this.alive && S) {
-      if (this.bs === 'dash') anim = 'dash'; else if (this.bs === 'tele' || this.bs === 'summon') anim = 'tele';
-      else if (this.bs === 'crashed' || this.bs === 'stagger' || this.stun > 0) anim = 'stun';
-      else if (this.state === 'windup' || this.state === 'recover' || this.bs === 'throw' || this.bs === 'summon') anim = 'attack';
-    }
-    drawFrames(set, anim, this.anim, this.x, this.y, this.facing, sc, this.alive ? 1 : clamp(1 - (this.deadT - 2) / 0.6, 0, 1));
+    nsDraw(fr, this.x, this.y, f, o);
     ctx.filter = 'none';
+    if (this.alive && this.active && this.bs === 'throw' && this.bt > 0.4) nsFlash(this.x + f * 24, this.y - 40, f, 0, 1.2);
     if (this.alive && !this.active) txt('المارشال برعي', this.x, this.y - 80, { size: 10, align: 'center', color: '#ff8059', bold: true });
   }
 }
@@ -2370,12 +2172,10 @@ const STAGE_SHEETS = {
   2: {
     img: optImg('stage2_souq_sheet.png'), band: [38, 60, 1268, 222], bandH: GY, scroll: 0.35,
     props: { table: [151, 332, 209, 163], crates: [425, 352, 180, 136], lamp: [677, 345, 151, 139], gramo: [908, 334, 99, 159], cage: [1080, 335, 112, 161] },
-    boss: [[204, 546, 141, 191], [425, 551, 248, 185], [696, 559, 215, 178], [957, 572, 205, 165]], bossH: 66, bossAx: [0.5, 0.3, 0.33, 0.5],
   },
   3: {
     img: optImg('stage3_rooftops_sheet.png'), band: [27, 56, 1290, 182], bandH: GY, scroll: 0.35,
     props: { coop: [56, 292, 233, 180], tank: [344, 292, 182, 180], dish: [564, 301, 147, 165], par: [764, 309, 269, 162], blocks: [1084, 330, 208, 136] },
-    boss: [[109, 532, 212, 212], [420, 519, 156, 224], [680, 552, 212, 191], [1019, 552, 222, 191]], bossH: 70, bossAx: [0.5, 0.5, 0.45, 0.5],
   },
 };
 const WS_IMG = optImg('stage4_workshop_enemies_sheet.png');   // 1-4: workshop panorama · scrap/tires/scaffold/crates · row 3: stage enemies + rocket / molotov / explosion
@@ -2388,7 +2188,6 @@ STAGE_SHEETS[5] = {   // 1-5: terminal panorama · barrier / sandbags+crate / pa
   props: { barrier: [135, 378, 184, 117], sand: [385, 393, 255, 100], bus: [699, 369, 248, 127], tires: [1007, 364, 205, 129] },
   boss: [[29, 560, 303, 173], [346, 551, 323, 183], [701, 560, 272, 173], [1011, 545, 291, 190]], bossH: 48, bossAx: [0.5, 0.5, 0.5, 0.5],
 };
-const ENEMY_SKIN = { 2: 'vendor', 4: 'mech', 5: 'driver' };   // stage → melee thug skin (row 3 of the workshop sheet)
 const WS_ROW3 = { vendor: [89, 593, 128, 146], mech: [294, 593, 121, 146], driver: [501, 592, 118, 147], rocket: [689, 632, 204, 63], bottle: [955, 606, 96, 116], boom: [1104, 594, 154, 143] };
 let _fxs = null;
 function fxSprites() {   // stage enemies + projectile / explosion sprites
@@ -2396,16 +2195,9 @@ function fxSprites() {   // stage enemies + projectile / explosion sprites
   try {
     const PAD = 3, crop = r => { const [c, g] = mk(r[2] + PAD * 2, r[3] + PAD * 2); g.imageSmoothingEnabled = false; g.fillStyle = 'rgb(245,239,230)'; g.fillRect(0, 0, c.width, c.height); g.drawImage(WS_IMG, r[0] - PAD, r[1] - PAD, c.width, c.height, 0, 0, c.width, c.height); return c; };
     const by = (k, h, w) => { const s = keyBG(crop(WS_ROW3[k]), 0.01, 60); return scaleBy(s, w ? w / s.width : h / s.height); }, o = {};
-    for (const k of ['vendor', 'mech', 'driver']) o[k] = by(k, 38); o.rocket = by('rocket', 0, 28); o.bottle = by('bottle', 15); o.boom = by('boom', 0, 84);
+    o.rocket = by('rocket', 0, 28); o.bottle = by('bottle', 15); o.boom = by('boom', 0, 84);
     return _fxs = o;
   } catch (e) { console.warn('fx sprites failed (procedural fallback)', e); WS_IMG.ok = false; return null; }
-}
-function drawSkinEnemy(e, a) {   // one static sprite + procedural lean / bob / fall
-  const fs = fxSprites(), im = fs && fs[ENEMY_SKIN[currentStage]]; if (!im) return false;
-  const f = e.facing >= 0 ? 1 : -1, tm = e.anim; let rot = 0, dx = 0, dy = 0;
-  if (!e.alive) rot = -Math.min(1.5, e.deadT * 5); else if (e.state === 'windup') { rot = -0.22; dx = -f * 2; } else if (e.state === 'recover') { rot = 0.28; dx = f * 5; } else if (e.moving) { dy = -Math.abs(Math.sin(tm * 12)) * 1.6; rot = Math.sin(tm * 12) * 0.05; } else dy = Math.sin(tm * 3) * 0.4;
-  ctx.save(); ctx.globalAlpha = a; ctx.translate(Math.round(e.x + dx), Math.round(e.y + 1 + dy)); ctx.scale(f, 1); ctx.rotate(rot); ctx.drawImage(im, -Math.round(im.width / 2), -im.height); ctx.restore();
-  return true;
 }
 function scaleBy(c, k) {   // progressive high-quality resize, blitted 1:1 (crisp) afterwards
   const tw = Math.max(1, Math.round(c.width * k)), th = Math.max(1, Math.round(c.height * k)); let src = c, w = c.width, h = c.height;
@@ -2465,31 +2257,20 @@ function drawBossArt(b, stage, pose, a) {
 }
 
 // ================================================================ VEHICLE & HAZARD SHEET — stage_vehicle_sheet.png (1344x756, cream background)
-// row 1  TUKTUK SLUG      idle · turret burst · ram boost · damaged/smoking
 // row 2  props & hazards  striped market awning · butane cylinder on crate · iron press · cargo-train deck
-// row 3  BOSS_HANKASH     idle · heavy pipe-wrench swing · defeated/dizzy
-const TUK_BW = 46;   // every tuktuk frame is scaled so its body is this wide in game px
 const VEH_SHEET = {
   img: optImg('stage_vehicle_sheet.png'),
-  tuk: [   // r = crop rect · cx / gy = body centre-x and wheel-bottom (crop-local sheet px) · bw = body width (sheet px)
-    { r: [56, 72, 273, 196], cx: 158, gy: 184, bw: 220 }, { r: [384, 58, 266, 209], cx: 128, gy: 198, bw: 207 },
-    { r: [655, 70, 323, 197], cx: 178, gy: 180, bw: 207 }, { r: [993, 49, 268, 222], cx: 146, gy: 205, bw: 208 },
-  ],
   props: { awn: [114, 311, 247, 199, 110], butane: [449, 326, 131, 179, 90], press: [657, 310, 209, 198, 90], deck: [920, 316, 331, 206, 90] },   // [x, y, w, h, keying threshold]
   win: [62, 70, 76, 48],   // iron press: crop-local window holding the moving platen + shaft
 };
-const BOSS_HANKASH = { rects: [[367, 548, 152, 194], [565, 561, 212, 181], [817, 563, 205, 181]], cx: [66, 100, 92], h: 70 };   // idle · heavy swing · defeated/dizzy
 function vehArt() {
   const V = VEH_SHEET; if (!V.img.ok) return null; if (V.art) return V.art;
   try {
     const im = V.img, PAD = 3, crop = r => { const [c, g] = mk(r[2] + PAD * 2, r[3] + PAD * 2); g.imageSmoothingEnabled = false; g.fillStyle = 'rgb(245,239,230)'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, r[0] - PAD, r[1] - PAD, c.width, c.height, 0, 0, c.width, c.height); return c; };
-    const A = { cache: {}, src: {}, tuk: [], boss: [] };
-    for (const f of V.tuk) { const k = keyBG(crop(f.r), 0.002, 70), s = TUK_BW / f.bw; A.tuk.push({ img: scaleBy(k, s), ax: (f.cx + PAD - k.ox) * s, ay: (f.gy + PAD - k.oy) * s }); }
+    const A = { cache: {}, src: {} };
     for (const [n, r] of Object.entries(V.props)) A.src[n] = keyBG(crop(r), 0.01, r[4]);
     const P = A.src.press, [wx, wy, ww, wh] = V.win, px = wx + PAD - P.ox, py = wy + PAD - P.oy, [pc, pg] = mk(ww, wh);   // lift the moving platen out of the frame so it can slam down
     pg.drawImage(P, px, py, ww, wh, 0, 0, ww, wh); P.getContext('2d').clearRect(px, py, ww, wh); A.platen = pc; A.platenAt = [px, py];
-    const bs = BOSS_HANKASH.rects.map(r => keyBG(crop(r), 0.2, 78)), bk = BOSS_HANKASH.h / bs[0].height;
-    bs.forEach((f, i) => A.boss.push({ img: scaleBy(f, bk), ax: (BOSS_HANKASH.cx[i] + PAD - f.ox) * bk }));
     A.prop = (n, h) => { h = Math.round(h); const id = n + h; return A.cache[id] || (A.cache[id] = scaleBy(A.src[n], h / A.src[n].height)); };
     A.press = h => { h = Math.round(h); const id = 'press' + h; if (A.cache[id]) return A.cache[id]; const k = h / A.src.press.height; return A.cache[id] = { k, base: scaleBy(A.src.press, k), piece: scaleBy(A.platen, k), at: [A.platenAt[0] * k, A.platenAt[1] * k] }; };
     return V.art = A;
@@ -2521,18 +2302,6 @@ function drawVehSolid(s) {
   return true;
 }
 
-// ---- BOSS_HANKASH sprite poses: 0 idle (wrench on shoulder = the wind-up) · 1 heavy swing · 2 defeated/dizzy
-function drawHankoush(b, pose, a) {
-  const art = vehArt(); if (!art) return false;
-  const fr = art.boss[pose], f = b.facing >= 0 ? 1 : -1, bob = pose === 0 && b.moving ? Math.round(Math.sin(b.anim * 10)) : 0;
-  const tele = b.state === 'windup' || b.bs === 'rev' || b.bs === 'wrench' || b.bs === 'sweep', trem = (b.state === 'windup' || (b.bs === 'sweep' && b.bt < 0.95) || (b.bs === 'rev' && b.bt > 0.2)) ? Math.round(Math.sin(performance.now() / 28)) : 0;   // tremble while the attack charges
-  shadowOval(b.x, b.y, pose === 2 ? 26 : 18, 4);
-  ctx.save(); ctx.globalAlpha = a;
-  if (b.flash > 0) ctx.filter = 'brightness(3)'; else if (tele) ctx.filter = 'brightness(1.18) saturate(1.2)';
-  ctx.translate(Math.round(b.x) + trem, Math.round(b.y) + 1 + bob); ctx.scale(f, 1);
-  ctx.drawImage(fr.img, -Math.round(fr.ax), -fr.img.height); ctx.restore();
-  return true;
-}
 function drawHankShield(b, a) {   // the dragged sheet-metal shield (front guard) — drawn over the sprite
   const f = b.facing >= 0 ? 1 : -1; ctx.save(); ctx.globalAlpha = a;
   if (b.bs === 'crashed') { const x = Math.round(b.x + f * 34); R(ctx, x - 17, b.y - 6, 34, 6, '#17110d'); R(ctx, x - 16, b.y - 5, 32, 4, '#8d949a'); R(ctx, x - 10, b.y - 5, 8, 4, '#8a5a32'); }
@@ -2626,15 +2395,21 @@ class SideTuk {
   frame() { return (this.st === 'wreck' || this.hp / this.max <= 0.4) ? 3 : this.boostT > 0 ? 2 : this.fireT > 0 ? 1 : 0; }
   draw() {
     if (this.gone) return;
-    const art = vehArt(), fi = this.frame(), moving = this.st === 'drive' && Math.abs(this.vx) > 12 && this.boostT <= 0, bob = moving ? Math.round(Math.sin(this.t * 22) * 0.6 + 0.6) : 0;
+    const A = nsArt(), moving = this.st === 'drive' && Math.abs(this.vx) > 12 && this.boostT <= 0, bob = moving ? Math.round(Math.sin(this.t * 22) * 0.6 + 0.6) : 0;
     let a = 1; if (this.st === 'wreck' && this.dead > 2.4) a = clamp(1 - (this.dead - 2.4) / 0.8, 0, 1);
     shadowOval(this.x, GROUND, 24, 3);
-    ctx.save(); ctx.globalAlpha = a;
-    if (this.flashT > 0) ctx.filter = 'brightness(2.2)'; else if (this.inv > 0 && Math.floor(this.inv * 24) % 2) ctx.globalAlpha = a * 0.6;
-    ctx.translate(Math.round(this.x), Math.round(this.y) + 1 - bob); ctx.scale(this.f >= 0 ? 1 : -1, 1);
-    if (art) { const F = art.tuk[fi]; ctx.drawImage(F.img, -Math.round(F.ax), -Math.round(F.ay)); }
-    else if (SPR.tuktuk) { const sp = SPR.tuktuk; ctx.drawImage(sp, -sp.width * 0.7, -sp.height * 1.4 + 1, sp.width * 1.4, sp.height * 1.4); }
-    ctx.restore();
+    if (!A) return;
+    const hurt = this.st === 'wreck' || this.hp / this.max <= 0.4, fr = hurt ? A.veh.tuk.duck : A.veh.tuk.drive, f = this.f >= 0 ? 1 : -1, o = { a, dy: 1 - bob };
+    if (this.st === 'wreck') { o.rot = f * Math.min(0.2, this.dead * 0.3); o.piv = 6; }
+    else if (this.boostT > 0) { o.rot = -f * 0.07; o.piv = 6; o.dx = -f * 1.5; }
+    else if (this.fireT > 0) o.dx = -f * (this.fireT / 0.12) * 1.5;   // gun recoil
+    else if (moving) o.rot = Math.sin(this.t * 18) * 0.012;
+    else o.sy = 1 + Math.sin(this.t * 6) * 0.012;
+    if (this.flashT > 0) ctx.filter = 'brightness(2.2)'; else if (this.inv > 0 && Math.floor(this.inv * 24) % 2) o.a = a * 0.6;
+    nsDraw(fr, this.x, this.y, f, o);
+    ctx.filter = 'none';
+    if (this.fireT > 0.05 && this.st !== 'wreck') nsFlash(this.x + f * 24, this.y - 24, f, 0, 1.1);
+    if (this.boostT > 0) for (let k = 0; k < 3; k++) { const L = 10 + ((this.t * 90 + k * 13) % 14); R(ctx, Math.round(this.x - f * (20 + L)), Math.round(this.y - 8 - k * 7), L, 1, 'rgba(255,255,255,0.55)'); }
     if (this.st === 'wreck') return;
     if (this.drv) {
       const low = this.hp / this.max < 0.4; bar(this.x - 18, this.y - 52, 36, 3, this.hp / this.max, low ? '#e64033' : '#59d959'); bar(this.x - 18, this.y - 48, 36, 2, 1 - this.boostCd / TUK.boostCd, '#59b3ff');
@@ -2955,34 +2730,17 @@ function drawBalcony(d, art, tt) {
   R(ctx, bx - 2, 55, bw + 4, 5, '#5a3a22'); R(ctx, bx - 2, 55, bw + 4, 1, '#8a5a33'); R(ctx, bx, 60, bw, 38, '#6b4426');
   for (let x = bx + 2; x < bx + bw; x += 4) R(ctx, x, 61, 1, 36, '#7d5433'); for (let y = 63; y < 96; y += 4) R(ctx, bx, y, bw, 1, '#7d5433');
   R(ctx, bx - 2, 97, bw + 4, 4, '#4a2f1b');
-  // window opening
-  const wx = bx + 10, wy = 65, ww = 26, wh = 26; R(ctx, wx - 2, wy - 2, ww + 4, wh + 3, '#c99a5a'); R(ctx, wx, wy, ww, wh, '#241509');
-  const cx = wx + ww / 2, lean = (bs.st === 'warn') ? Math.min(1, bs.f * 2.2) : bs.st === 'pour' ? 1 : bs.st === 'puddle' ? Math.max(0, 1 - bs.f * 4) : 0;
-  const peek = Math.sin(tt * 0.9 + d.x) > 0.55 ? 1 : 0;   // idle: head pops in and out of the window
-  const scarf = W_ ? '#2b2433' : '#efe7d4', dress = W_ ? '#a64a5c' : '#3f73ad', skin = '#c99468';
-  const ly = wy + 22, hx = cx + Math.round(lean * 8), hy = ly - 12 - Math.round(lean * 1);
-  if (W_ ? (lean > 0 || peek) : true) {
-    // laundry lady: arm shakes the cloth; water lady: peeks / leans out with the bucket
-    const sway = Math.sin(tt * 3.2 + d.x);
-    R(ctx, hx - 8, ly - 5, 16, 8, dress); R(ctx, hx - 8, ly - 5, 16, 1, 'rgba(255,255,255,0.25)');
-    disc(ctx, hx, hy + 1, 6, scarf); R(ctx, hx - 4, hy + 1, 8, 6, scarf); disc(ctx, hx + (lean ? 1 : 0), hy + 2, 3.6, skin);
-    R(ctx, hx - 2 + (lean ? 1 : 0), hy + 1, 1, 1, '#1d130c'); R(ctx, hx + 1 + (lean ? 1 : 0), hy + 1, 1, 1, '#1d130c'); R(ctx, hx + (lean ? 0 : -1), hy + 4, 2, 1, '#8a3a2a');
-    if (!W_) { const ax = hx + 8 + Math.round(sway * 3), ay = ly - 7 + Math.round(Math.abs(sway) * -2); R(ctx, hx + 6, ly - 4, ax - hx - 4, 3, skin); R(ctx, ax, ay, 3, 3, skin); }
-  }
-  // sill + balusters over her lower body
-  R(ctx, wx - 3, wy + wh - 3, ww + 6, 3, '#c99a5a'); for (let x = wx; x < wx + ww; x += 4) R(ctx, x, wy + wh - 9, 1, 6, '#c99a5a'); R(ctx, wx, wy + wh - 10, ww, 1, '#c99a5a');
-  if (W_) {   // bucket in her hand, tilts to pour
-    const mx = px + 60, my = 92 + Math.round(lean * -2), tilt = bs.st === 'pour' ? -0.5 - Math.min(1, bs.f * 3) * 0.9 : bs.st === 'warn' ? -0.1 + Math.sin(tt * 30) * 0.05 : 0.0;
-    if (lean > 0 || peek) { R(ctx, hx + 6, ly - 4, mx - hx - 6, 3, skin); }
-    ctx.save(); ctx.translate(mx, my); ctx.rotate(tilt); R(ctx, -7, -6, 14, 11, '#17110d'); R(ctx, -6, -5, 12, 9, '#7b8a95'); R(ctx, -6, -5, 12, 2, '#6fc3e8'); R(ctx, -6, -5, 2, 9, '#a6b3bc'); ctx.strokeStyle = '#17110d'; ctx.beginPath(); ctx.arc(0, -6, 6, Math.PI, 0); ctx.stroke(); ctx.restore();
-    if (bs.st === 'warn') {   // 💧 telegraph + drips
-      const bob = Math.round(Math.sin(tt * 9) * 2); drawDropIcon(px + 60, 56 + bob, '#6fc3e8'); txt('!', px + 60, 44 + bob, { size: 10, bold: true, align: 'center', color: '#ffd24d', shadow: false });
-      for (let k = 0; k < 3; k++) { const dy = ((tt * 70 + k * 17) % 46); R(ctx, px + 58 + (k - 1) * 2, my + 6 + dy, 1, 3, 'rgba(150,215,245,0.9)'); }
-    }
-  } else {   // laundry line off the balcony: a rod with cloth that flutters
-    const rx = bx + bw + 1, ry = 93; R(ctx, rx, ry, 52, 2, '#4a2f1b'); R(ctx, rx + 50, ry - 2, 2, 6, '#4a2f1b'); R(ctx, rx, ry + 2, 2, 8, '#4a2f1b');
-    const fr = art.src.laun, f0 = fr[0], kk = 62 / f0.width, f = fr[Math.floor(tt * 2.4 + d.x * 0.01) % 3], sp = art.fitK(f, kk), shear = Math.sin(tt * 2.6 + d.x) * 0.06;
-    ctx.save(); ctx.translate(rx + 28, ry + 2); ctx.transform(1, 0, shear, 1, 0, 0); ctx.drawImage(sp, -Math.round(sp.width / 2), 0); ctx.restore();
+  // the lady herself: sprite poses (laundry · bucket · pouring · startled), railing is part of the sprite
+  const NA = nsArt(); if (!NA) return;
+  const B = NA.veh.balc, o = { piv: 0 };
+  if (!W_) { nsDraw(B.laundry, px + 34, 100, 1, { rot: Math.sin(tt * 2.2 + d.x) * 0.012, sy: 1 + Math.sin(tt * 3.2 + d.x) * 0.012 }); return; }
+  const st = bs.st, fr = st === 'pour' ? B.pour : (st === 'puddle' && bs.f < 0.45) || (hz && hz._hit && st !== 'idle') ? B.wave : B.bucket;
+  if (st === 'warn') { o.dx = Math.sin(tt * 30) * 0.6; o.sy = 1 + Math.sin(tt * 18) * 0.02; }
+  else if (fr === B.bucket) o.sy = 1 + Math.sin(tt * 2.4 + d.x) * 0.012;
+  nsDraw(fr, px + 44, 100, 1, o);
+  if (st === 'warn') {   // 💧 telegraph + drips
+    const bob = Math.round(Math.sin(tt * 9) * 2), my = 92; drawDropIcon(px + 60, 40 + bob, '#6fc3e8'); txt('!', px + 60, 28 + bob, { size: 10, bold: true, align: 'center', color: '#ffd24d', shadow: false });
+    for (let k = 0; k < 3; k++) { const dy = ((tt * 70 + k * 17) % 46); R(ctx, px + 58 + (k - 1) * 2, my + 6 + dy, 1, 3, 'rgba(150,215,245,0.9)'); }
   }
 }
 function drawAlleyDecor(d, art, tt) {
@@ -3121,25 +2879,6 @@ function drawRollers(sc) {
 
 // ---- boss base + the four stage bosses
 function hurtHero(h, dmg, kx = 0, vy = 0) { if (!h || !h.alive) return; h.takeDamage(dmg, 1); if (kx) h.knock(kx); if (vy) h.vy = vy; }
-function armLine(sx, sy, ex, ey, col) { ctx.strokeStyle = '#17110d'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.stroke(); disc(ctx, ex, ey, 2.6, '#b8845a'); }
-function drawBrute(b, o) {
-  const x = Math.round(b.x), y = Math.round(b.y), f = b.facing, t = b.anim;
-  const walk = b.moving ? Math.sin(t * 10) : 0, bob = b.moving ? Math.round(Math.abs(walk) * 2) : Math.round(Math.sin(t * 3) * 0.8), TW = o.w || 26;
-  R(ctx, x - 10 + walk * 4, y - 17, 8, 17, o.pants); R(ctx, x + 2 - walk * 4, y - 17, 8, 17, o.pants);
-  R(ctx, x - 11 + walk * 4, y - 4, 10, 4, '#1c1512'); R(ctx, x + 2 - walk * 4, y - 4, 10, 4, '#1c1512');
-  const ty = y - 46 - bob;
-  R(ctx, x - TW / 2 - 1, ty - 1, TW + 2, 31, '#17110d'); R(ctx, x - TW / 2, ty, TW, 29, o.shirt);
-  if (o.stripe) for (let i = 0; i < TW; i += 4) R(ctx, x - TW / 2 + i, ty, 2, 29, o.stripe);
-  if (o.vest) { R(ctx, x - TW / 2, ty, 6, 29, o.vest); R(ctx, x + TW / 2 - 6, ty, 6, 29, o.vest); }
-  R(ctx, x - TW / 2, ty + 21, TW, 3, o.belt || '#2a1d12'); R(ctx, x - 2, ty + 21, 4, 3, '#d9b048');
-  const hy = ty - 14;
-  R(ctx, x - 8, hy - 1, 16, 15, '#17110d'); R(ctx, x - 7, hy, 14, 13, o.skin || '#b8845a');
-  R(ctx, x + f * 2 - 1, hy + 4, 3, 2, '#fff'); R(ctx, x + f * 3, hy + 4, 1, 2, '#17110d'); R(ctx, x + f * 1 - 4, hy + 2, 8, 1, '#17110d'); R(ctx, x - 5, hy + 8, 11, 2, '#17110d');
-  if (o.hat === 'fez') { R(ctx, x - 6, hy - 9, 12, 9, '#17110d'); R(ctx, x - 5, hy - 8, 10, 8, '#c0302b'); R(ctx, x - 5, hy - 8, 10, 2, '#e0504a'); R(ctx, x + f * 4, hy - 7, 1, 8, '#d9b048'); }
-  else if (o.hat === 'beanie') { R(ctx, x - 8, hy - 6, 16, 7, '#17110d'); R(ctx, x - 7, hy - 5, 14, 5, '#3a3f44'); }
-  else if (o.hat === 'mask') { R(ctx, x - 8, hy - 2, 16, 10, '#17110d'); R(ctx, x - 7, hy - 1, 14, 8, '#2a2f33'); R(ctx, x + f * 2 - 2, hy + 1, 6, 3, '#ffb040'); R(ctx, x - 8, hy - 6, 16, 5, '#17110d'); R(ctx, x - 7, hy - 5, 14, 3, '#7a7f84'); }
-  return { x, y, ty, hy };
-}
 class BossBase {
   constructor(o) {
     Object.assign(this, { x: 2600, y: GROUND, vx: 0, vy: 0, onGround: true, team: 1, alive: true, boss: true, facing: -1, active: false, phase: 1, bs: 'dormant', bt: 0, stun: 0, anim: 0, flash: 0, deadT: 0, r: 16, moving: false, bw: 14, bh: 58, st: 0, atkCd: 1, state: 'walk', cnt: 0, did: false, shots: 0, turnT: 0 }, o);
@@ -3180,6 +2919,22 @@ class BossBase {
   fade() { return this.alive ? 1 : clamp(1 - (this.deadT - 1.6) / 0.6, 0, 1); }
 }
 
+// 16-bit boss sprite: pose picked by the caller, procedural idle-breath / stride-bob / wind-up recoil / hit flash on top
+function nsBoss(b, key, pick, a) {
+  const A = nsArt(); if (!A) return false;
+  const fr = A.bosses[key][pick], t = b.anim, f = b.facing, o = { a, piv: 24 };
+  shadowOval(b.x, b.y, 18, 4);
+  const wind = b.state === 'windup' && b.alive;
+  if (!b.alive) { o.dy = 0; }
+  else if (wind) { const k = Math.min(1, b.st / 0.5); o.dx = -f * 3 * k; o.rot = -f * 0.08 * k; }
+  else if (b.moving) { o.dy = -Math.abs(Math.sin(t * 8)) * 2; o.rot = Math.sin(t * 8) * 0.03; if (Math.random() < 0.12) FX.add({ k: 'p', x: b.x - f * 10, y: b.y - 1, vx: -f * rnd(10, 40), vy: rnd(-26, -8), col: '#b9a982', d: 0.35 }); }
+  else o.sy = 1 + Math.sin(t * 6) * 0.018;
+  if (b.flash > 0) ctx.filter = 'brightness(3)'; else if (wind || b.bs === 'slam' || b.bs === 'barrels' || b.bs === 'throw' || b.bs === 'rain' || b.bs === 'rev' || b.bs === 'torch') ctx.filter = 'brightness(1.2) sepia(0.35)';
+  nsDraw(fr, b.x, b.y, f, o);
+  ctx.filter = 'none';
+  return true;
+}
+
 // ---- 1-2  المعلم شاهين : swings a giant brass chandelier, rolls wooden barrels
 class Shahin extends BossBase {
   constructor(x) { super({ x, hp: 1500, nameAr: 'المعلم شاهين', bw: 15, bh: 60, barrelT: 3, slamT: 6 }); }
@@ -3218,18 +2973,7 @@ class Shahin extends BossBase {
   }
   draw() {
     const a = this.fade(); if (a <= 0) return;
-    if (drawBossArt(this, 2, !this.alive ? 3 : this.bs === 'barrels' ? 2 : (this.state === 'windup' || this.state === 'recover' || this.bs === 'slam') ? 1 : 0, a)) return;
-    shadowOval(this.x, this.y, 18, 4); ctx.save(); ctx.globalAlpha = a;
-    if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (this.state === 'windup' || this.bs === 'barrels' || this.bs === 'slam') ctx.filter = 'brightness(1.25) sepia(0.45)';
-    if (!this.alive) { ctx.translate(this.x, this.y); ctx.rotate(Math.min(1.35, this.deadT * 2.2) * -this.facing); ctx.translate(-this.x, -this.y); }
-    const P = drawBrute(this, { pants: '#3a3226', shirt: '#efe6cf', stripe: '#c9bda0', vest: '#6a4426', hat: 'fez', w: 30, skin: '#c0905f' }), f = this.facing;
-    const pose = (this.state === 'windup' || (this.bs === 'slam' && this.bt < 0.85) || (this.bs === 'barrels' && this.bt < 0.5)) ? 'up' : (this.state === 'recover' || this.bs === 'slam') ? 'fwd' : 'low';
-    const hand = pose === 'up' ? [P.x + f * 6, P.y - 82] : pose === 'fwd' ? [P.x + f * 34, P.y - 34] : [P.x + f * 18, P.y - 30];
-    armLine(P.x - f * 12, P.ty + 8, P.x - f * 16, P.ty + 24, '#efe6cf'); armLine(P.x + f * 10, P.ty + 8, hand[0], hand[1], '#efe6cf');
-    const cx = hand[0], cy = hand[1];
-    R(ctx, cx - 1, cy - 12, 2, 12, '#a8862b'); R(ctx, cx - 11, cy, 22, 4, '#17110d'); R(ctx, cx - 10, cy + 1, 20, 2, '#d9a43a'); R(ctx, cx - 6, cy + 4, 12, 3, '#c8962f'); R(ctx, cx - 2, cy + 7, 4, 4, '#d9a43a');
-    for (const k of [-9, -3, 3, 8]) { R(ctx, cx + k, cy - 6, 2, 6, '#f4ecd8'); const fl = Math.floor(performance.now() / 90 + k) % 2; R(ctx, cx + k, cy - 9 - fl, 2, 3 + fl, '#ffcc33'); }
-    ctx.restore();
+    nsBoss(this, 'shahin', !this.alive ? 'dead' : this.bs === 'barrels' ? 'barrel' : (this.state === 'windup' || this.state === 'recover' || this.bs === 'slam') ? 'swing' : 'idle', a);
     if (this.alive && !this.active) txt('المعلم شاهين', this.x, this.y - 84, { size: 10, align: 'center', color: '#ff8059', bold: true });
   }
 }
@@ -3280,16 +3024,7 @@ class Winch extends BossBase {
   }
   draw() {
     const a = this.fade(); if (a <= 0) return;
-    if (drawBossArt(this, 3, !this.alive ? 3 : this.bs === 'throw' ? (this.bt < 0.6 ? 1 : 2) : (this.bs === 'rain' || this.state === 'windup') ? 1 : 0, a)) return;
-    shadowOval(this.x, this.y, 15, 3); ctx.save(); ctx.globalAlpha = a;
-    if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (this.bs === 'throw' || this.bs === 'rain' || this.state === 'windup') ctx.filter = 'brightness(1.25) sepia(0.4)';
-    if (!this.alive) { ctx.translate(this.x, this.y); ctx.rotate(Math.min(1.35, this.deadT * 2.2) * -this.facing); ctx.translate(-this.x, -this.y); }
-    const P = drawBrute(this, { pants: '#2a2f33', shirt: '#5a6068', vest: '#2f3438', hat: 'beanie', w: 24, skin: '#a87a52', belt: '#c8962f' }), f = this.facing, up = this.bs === 'throw' && this.bt < 0.6 || this.bs === 'rain' || this.state === 'windup';
-    const hand = up ? [P.x + f * 4, P.y - 84] : [P.x + f * 16, P.y - 30];
-    armLine(P.x - f * 11, P.ty + 8, P.x - f * 15, P.ty + 24, '#5a6068'); armLine(P.x + f * 9, P.ty + 8, hand[0] - 5, hand[1] + 2, '#5a6068'); armLine(P.x - f * 9, P.ty + 8, hand[0] + 5, hand[1] + 2, '#5a6068');
-    if (this.bs === 'throw' && this.bt < 0.6) { const SS = SPR.sheet; if (SS) ctx.drawImage(SS.crate, Math.round(hand[0] - SS.crate.width / 2), Math.round(hand[1] - SS.crate.height + 2)); else R(ctx, hand[0] - 7, hand[1] - 12, 14, 14, '#8c6133'); }
-    else if (this.bs === 'rain') { R(ctx, hand[0] - 6, hand[1] - 8, 12, 8, '#7d756b'); R(ctx, hand[0] - 6, hand[1] - 8, 12, 2, '#a39a8c'); }
-    ctx.restore();
+    nsBoss(this, 'winch', !this.alive ? 'dead' : this.bs === 'throw' ? (this.bt < 0.6 ? 'lift' : 'throw') : (this.bs === 'rain' || this.state === 'windup') ? 'lift' : 'idle', a);
     if (this.alive && !this.active) txt('الونش', this.x, this.y - 84, { size: 10, align: 'center', color: '#ff8059', bold: true });
   }
 }
@@ -3353,30 +3088,9 @@ class Hankoush extends BossBase {
   }
   draw() {
     const a = this.fade(); if (a <= 0) return;
-    if (vehArt()) {   // sprite poses: 0 idle (wrench on shoulder = wind-up) · 1 heavy swing · 2 defeated / dizzy
-      const crashed = this.bs === 'crashed', pose = (!this.alive || crashed) ? 2 : (this.state === 'recover' || (this.bs === 'wrench' && this.bt > 0.5 && this.bt < 0.95) || (this.bs === 'sweep' && this.bt > 0.98 && this.bt < 1.6)) ? 1 : 0;
-      drawHankoush(this, pose, a); if (this.alive) drawHankShield(this, a);
-      if (this.alive && !this.active) txt('الأسطى حنكش', this.x, this.y - 84, { size: 10, align: 'center', color: '#ff8059', bold: true });
-      return;
-    }
-    shadowOval(this.x, this.y, 18, 4); ctx.save(); ctx.globalAlpha = a;
-    if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (this.bs === 'rev' || this.bs === 'torch' || this.bs === 'wrench') ctx.filter = 'brightness(1.3) sepia(0.45)';
-    if (!this.alive) { ctx.translate(this.x, this.y); ctx.rotate(Math.min(1.35, this.deadT * 2.2) * -this.facing); ctx.translate(-this.x, -this.y); }
-    const P = drawBrute(this, { pants: '#2a3342', shirt: '#d9662a', vest: '#8a3d18', hat: 'mask', w: 28, skin: '#a87a52' }), f = this.facing;
-    armLine(P.x - f * 12, P.ty + 8, P.x - f * 14, P.ty + 24, '#d9662a');
-    if (this.shield) {
-      const crashed = this.bs === 'crashed';
-      if (crashed) { R(ctx, P.x + f * 6 - 17, P.y - 6, 34, 6, '#17110d'); R(ctx, P.x + f * 6 - 16, P.y - 5, 32, 4, '#8d949a'); R(ctx, P.x + f * 6 - 10, P.y - 5, 8, 4, '#8a5a32'); }
-      else {
-        const sx = P.x + f * (this.guard ? 16 : 8), lean = this.bs === 'charge' ? f * 4 : 0, top = P.y - 54, hh = 48;
-        R(ctx, sx - 6 + lean, top - 1, 12, hh + 2, '#17110d'); R(ctx, sx - 5 + lean, top, 10, hh, '#8d949a'); R(ctx, sx - 5 + lean, top, 3, hh, '#c9cdd0'); R(ctx, sx + 2 + lean, top + 10, 3, 14, '#8a5a32'); R(ctx, sx - 2 + lean, top + 30, 4, 8, '#8a5a32');
-        for (const ry of [4, 20, 36, 44]) R(ctx, sx - 1 + lean, top + ry, 2, 2, '#3a3f44');
-        armLine(P.x + f * 8, P.ty + 8, sx, P.ty + 14, '#d9662a');
-      }
-    } else armLine(P.x + f * 10, P.ty + 8, P.x + f * 22, P.ty + 20, '#d9662a');
-    if (this.bs === 'torch' && this.bt > 0.5 && this.bt < 1.8) { const fx = P.x + f * 24; for (let k = 0; k < 4; k++) { const fl = 14 + k * 12 + Math.floor(Math.random() * 6); R(ctx, f > 0 ? fx : fx - fl, P.y - 30 + k, fl, 8 - k * 2, ['#ff6a1a', '#ffa633', '#ffd24d', '#fff6c0'][k]); } }
-    if (this.bs === 'rev') R(ctx, P.x + f * 18, P.y - 2, 12, 2, '#ffd24d');
-    ctx.restore();
+    const crashed = this.bs === 'crashed', smash = this.state === 'recover' || (this.bs === 'wrench' && this.bt > 0.5 && this.bt < 0.95) || (this.bs === 'sweep' && this.bt > 0.98 && this.bt < 1.6);
+    nsBoss(this, 'hank', (!this.alive || crashed) ? 'dead' : smash ? 'smash' : (this.bs === 'wrench' && this.bt <= 0.5) ? 'throw' : 'idle', a);
+    if (this.alive) drawHankShield(this, a);
     if (this.alive && !this.active) txt('الأسطى حنكش', this.x, this.y - 84, { size: 10, align: 'center', color: '#ff8059', bold: true });
   }
 }
@@ -3657,21 +3371,29 @@ SCENES.S11 = {
         if (a.st === 'down') { a.y += 78 * dt; if (a.y >= GROUND - 78) { a.st = 'drop'; a.t = 0; } }
         else if (a.st === 'drop') { if (a.t > 0.45 && !a.did) { a.did = true; this.pickups.push({ x: a.x - 12, y: a.y - 10, vy: -60, type: 'L_' + a.loot, t: 0 }); FX.text(a.x, a.y - 52, 'اتفضل يا بطل!', '#ffd24d'); Snd.hit(); } if (a.t > 0.9) a.st = 'up'; }
         else { a.y -= 100 * dt; if (a.y < -60) a.done = true; }
-      } else {
+      } else if (a.k === 'pigeon') {
         a.x += 92 * dt; a.y += Math.sin(a.t * 6) * 0.4;
         if (!a.drop && a.x > this.cam + W * 0.42) { a.drop = true; this.pickups.push({ x: a.x, y: a.y + 14, vy: 0, type: 'TEA', t: 0 }); FX.text(a.x, a.y - 22, 'شاي في الخمسينة!', '#80ff80'); }
         if (a.x > this.cam + W + 40) a.done = true;
       }
+      if (a.k === 'sheikh' && a.t > 2.4) a.done = true;
     }
     this.actors = this.actors.filter(a => !a.done);
   },
   drawActors() {
+    const A = nsArt(); if (!A) return;
     for (const a of this.actors) {
       if (a.k === 'thief') {
-        const r = S1.R.thief, x = Math.round(a.x), y = Math.round(a.y);
-        ctx.strokeStyle = '#8c6a3a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 3, 0); ctx.lineTo(x + 3, y - r[3] + 8); ctx.stroke(); ctx.lineWidth = 1;
-        if (!s1('thief', x, y, 'bc')) { R(ctx, x - 6, y - 26, 12, 26, '#3a3a3a'); R(ctx, x - 5, y - 36, 10, 10, '#b8845a'); }
-      } else { const sw = Math.round(Math.sin(a.t * 14) * 2); if (!s1('pigeon', a.x, a.y + sw, 'c')) R(ctx, a.x - 8, a.y - 4, 16, 8, '#f0f0f0'); }
+        const x = Math.round(a.x), y = Math.round(a.y), fr = a.st === 'drop' && a.t < 0.45 ? A.thief.startled : A.thief.sack;
+        ctx.strokeStyle = '#8c6a3a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 3, 0); ctx.lineTo(x + 3, y - fr.h + 8); ctx.stroke(); ctx.lineWidth = 1;
+        nsDraw(fr, x, y, 1, { dx: Math.sin(a.t * 5 + a.ph) * 1.5, rot: Math.sin(a.t * 3 + a.ph) * 0.05, piv: fr.h });
+      } else if (a.k === 'pigeon') {
+        const fr = a.drop ? A.veh.pigeon.tea : A.veh.pigeon.parcel;
+        nsDraw(fr, a.x, a.y + fr.h * 0.5 + Math.round(Math.sin(a.t * 14) * 2), 1, { sy: 1 + Math.sin(a.t * 14) * 0.04 });
+      } else if (a.k === 'sheikh') {   // «يا وليّ النِعَم» cut-in: blast, then the blessing
+        const fr = a.t < 1.0 ? A.sheikh.blast : A.sheikh.bless;
+        nsDraw(fr, a.x, a.y, a.f, { a: clamp(2.4 - a.t, 0, 1), sy: 1 + Math.sin(a.t * 6) * 0.02 });
+      }
     }
   },
   addProp(kind, x) { this.props.push({ kind, x, used: false, hits: 0, big: currentStage === 4 && kind === 'gas' }); },
@@ -4009,26 +3731,19 @@ SCENES.S11 = {
   },
   drawHostage(hs) {
     if (hs.state === 'gone') return;
-    const HS = SPR.sheet && SPR.sheet.hostage && SPR.sheet.hostage.r.salute ? SPR.sheet.hostage : null, x = hs.x, y = hs.y;
-    shadowOval(x, y, 8, 2.5);
-    if (HS) {
-      if (hs.state === 'tied') {
-        drawFrames(HS, Math.floor(hs.t * 2) % 2 ? 'tied2' : 'tied', 0, x, y, -1, 1);
-        if (Math.floor(hs.t * 2) % 2 === 0) { panel(x - 20, y - 52, 40, 13, '#f2ede0', '#262626'); txt('الحقوني!', x, y - 51, { size: 8, align: 'center', color: '#26190d', shadow: false }); }
-      } else {
-        drawFrames(HS, hs.t < 1.1 ? 'salute' : 'run', hs.t, x, y, 1, 1);
-        if (hs.t < 1.1) txt('تحيا الحارة! ', x, y - 50, { size: 8, align: 'center', color: '#80ff80' });
-      }
-      return;
-    }
-    const set = SPR.hostage;
+    const A = nsArt(), x = hs.x, y = hs.y; shadowOval(x, y, 8, 2.5); if (!A) return;
+    const H = A.hostage;
     if (hs.state === 'tied') {
-      drawFrames(set, 'cover', 0, x, y, -1, 1.5);
-      R(ctx, x - 7, y - 20, 14, 2, '#c7a66b'); R(ctx, x - 7, y - 14, 14, 2, '#c7a66b'); R(ctx, x - 1, y - 22, 2, 10, '#c7a66b');
+      nsDraw(H.tied, x, y, -1, { sy: 1 + Math.sin(hs.t * 5) * 0.02, dx: Math.sin(hs.t * 9) * 0.6 });   // struggling against the rope
       if (Math.floor(hs.t * 2) % 2 === 0) { panel(x - 20, y - 52, 40, 13, '#f2ede0', '#262626'); txt('الحقوني!', x, y - 51, { size: 8, align: 'center', color: '#26190d', shadow: false }); }
+    } else if (hs.t < 1.0) {
+      nsDraw(H.salute, x, y, 1, { dy: -Math.abs(Math.sin(hs.t * 9)) * 2 });
+      txt('تحيا الحارة! ', x, y - 50, { size: 8, align: 'center', color: '#80ff80' });
+    } else if (hs.t < 1.9) {
+      nsDraw(H.gift, x, y, 1, { sy: 1 + Math.sin(hs.t * 8) * 0.02 });   // hands over the tea / crate
     } else {
-      drawFrames(set, hs.t < 1.1 ? 'idle' : 'run', hs.t, x, y, 1, 1.5);
-      if (hs.t < 1.1) txt('شكراً!', x, y - 50, { size: 8, align: 'center', color: '#80ff80' });
+      nsDraw(H.run, x, y, 1, { dy: -Math.abs(Math.sin(hs.t * 13)) * 2, rot: Math.sin(hs.t * 13) * 0.05, piv: 14 });
+      if (Math.floor(hs.t * 8) % 2 === 0) nsDust(hs, 0.016, x, y, 1);
     }
   },
   drawPickup(p) {
@@ -4424,9 +4139,7 @@ class CmdVehicle extends BossBase {
     else { R(ctx, x - 20, y - 60, 30, 7, '#2a2d22'); if (Math.random() < dt1()) FX.add({ k: 'p', x: x - 4 + rnd(-6, 6), y: y - 62, vx: rnd(-20, 5), vy: rnd(-50, -20), col: '#444', d: 0.6 }); }
     if (this.hatch && this.alive) {
       R(ctx, x + 14, y - 58, 22, 5, '#2a2d22'); ctx.save(); ctx.beginPath(); ctx.rect(x + 8, y - 130, 40, 76); ctx.clip();
-      const m = drawBrute({ x: x + 25, y: y - 24, facing: -1, anim: t, moving: false }, { pants: '#3b3a2a', shirt: '#6b7a3a', belt: '#2a1d12', skin: '#b8845a', vest: '#c9a227' });
-      R(ctx, m.x - 8, m.hy - 7, 16, 6, ol); R(ctx, m.x - 7, m.hy - 6, 14, 4, '#3b4a2a'); R(ctx, m.x - 2, m.hy - 5, 4, 3, '#d9b048'); R(ctx, m.x - 6, m.hy + 7, 12, 2, ol);
-      const sh = this.bs === 'volley' || this.bs === 'mg'; armLine(m.x - 8, m.ty + 6, m.x - 22 + (sh ? Math.cos(ang) * 6 : 0), m.ty + 2, '#b8845a'); R(ctx, m.x - 30, m.ty - 1, 10, 3, ol);
+      const NA = nsArt(); if (NA) nsDraw((this.bs === 'volley' || this.bs === 'mg') ? NA.soldier.shoot : NA.soldier.walk, x + 25, y - 34 + Math.round(Math.sin(t * 6) * 0.8), -1, { sy: 1.15, sx: 1.15 });
       ctx.restore(); R(ctx, x + 12, y - 56, 26, 4, '#2a2d22');
     }
     ctx.restore();
@@ -4710,21 +4423,18 @@ SCENES.MISSION_COMPLETE = {
     // ground
     R(ctx, 0, 226, W, 44, 'rgba(60,36,22,0.55)');
     // freed hostages cheering (left)
-    const HSS = SPR.sheet && SPR.sheet.hostage && SPR.sheet.hostage.r.salute ? SPR.sheet.hostage : null, n = Math.max(1, Math.min(4, r.rescued != null ? r.rescued : 3));
+    const NA = nsArt(), n = Math.max(1, Math.min(4, r.rescued != null ? r.rescued : 3));
     const hx = [26, 218, 58, 186];
     for (let i = 0; i < n; i++) {
       const jump = Math.abs(Math.sin(t * 5 + i * 1.7)) * 5, x = hx[i], y = 230 - (i % 2) * 4;
       shadowOval(x, y, 8, 2.5);
-      if (HSS) drawFrames(HSS, i % 2 ? 'thumbs' : 'salute', t + i, x, y - jump, i < 2 ? 1 : -1, 1.25);
-      else drawFrames(SPR.hostage, 'idle', t, x, y - jump, 1, 1.4);
+      if (NA) nsDraw(i % 2 ? NA.hostage.gift : NA.hostage.salute, x, y, i < 2 ? 1 : -1, { dy: -jump, sx: 1.25, sy: 1.25 });
     }
     // active hero victory pose
     const bob = Math.round(Math.abs(Math.sin(t * 4)) * 3), hxp = 124;
     shadowOval(hxp, 232, 16, 4);
-    const S = SPR.sheet, set = S && S.side && S.side.hero[hero] && S.side.hero[hero].r;
-    const f = set && ((set.shoot && set.shoot[0]) || set.idle[0]);
-    if (f) { const k = 2, w2 = f.width * k, h2 = f.height * k; ctx.drawImage(f, Math.round(hxp - w2 / 2), 232 - h2 - bob, w2, h2); }
-    else drawFrames(SPR.region[reg], 'idle', t, hxp, 232 - bob, 1, 4);
+    const NA2 = nsArt(), HE = NA2 && NA2.hero[hero], vf = HE && (HE[NS_HF[hero].victory] || HE.idle);
+    if (vf) nsDraw(vf, hxp, 232 - bob, 1, { sx: 2, sy: 2 });
     if (Math.floor(t * 4) % 2 === 0) mcStar(hxp + 22, 232 - 92 - bob, 5, '#ffe680');
     // top ribbon
     R(ctx, 8, 14, 22, 26, '#8a3d1f'); R(ctx, W - 30, 14, 22, 26, '#8a3d1f');
@@ -5351,7 +5061,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.HS = { alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
+window.HS = { nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
 })();
 </script>
 </body>
