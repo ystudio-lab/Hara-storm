@@ -236,10 +236,30 @@ const Music = {
     this.next = Snd.ac.currentTime + 0.1;
     this.timer = setInterval(() => this.tick(), 25);
   },
-  init() { this.on = musicPref; },
+  // Main theme "The Great Paper Chase" (audio/main_theme.mp3): plays on menus and during stages / pause; boss + chase + results keep the procedural beat. Falls back silently if the file is missing.
+  FILE_MODES: { menu: 1, stage: 1, pause: 1 },
+  file: null, fileOk: true, duckUntil: 0,
+  initFile() {
+    try {
+      const a = new Audio('audio/main_theme.mp3'); a.loop = true; a.preload = 'auto'; a.volume = 0.55;
+      a.addEventListener('error', () => { this.fileOk = false; }); this.file = a;
+    } catch (_) { this.fileOk = false; }
+  },
+  syncFile() {
+    const a = this.file; if (!a || !this.fileOk) return false;
+    const want = !!this.FILE_MODES[this.mode] && this.on && !Snd.muted;
+    if (want) {
+      const v = (this.mode === 'pause' ? 0.2 : 0.55) * (performance.now() < this.duckUntil ? 0.3 : 1);
+      if (Math.abs(a.volume - v) > 0.01) a.volume = v;
+      if (a.paused) { const p = a.play(); if (p && p.catch) p.catch(() => { }); }
+    } else if (!a.paused) a.pause();
+    return want && !a.paused;
+  },
+  init() { this.on = musicPref; this.initFile(); },
   setMode(m) { if (m !== this.mode) { this.mode = m; } },
   tick() {
     const ac = Snd.ac; if (!ac || ac.state !== 'running') return;
+    if (this.syncFile()) { this.next = ac.currentTime + 0.1; return; }
     if (!this.on) { this.next = ac.currentTime + 0.1; return; }
     const s16 = 60 / (this.BPM[this.mode] || 110) / 4;
     if (this.next < ac.currentTime - 0.2) this.next = ac.currentTime + 0.05;
@@ -274,7 +294,7 @@ const Music = {
     o1.connect(fl).connect(g).connect(out); o1.start(t); o2.start(t); o1.stop(t + d + 0.02); o2.stop(t + d + 0.02);
     Snd.nz(t, 0.02, v * 0.4, 'highpass', 4000, 0.7, { dest: out });                                     // risha pick click
   },
-  duck(sec) { if (Snd.mus && Snd.ac) { const t = Snd.ac.currentTime; Snd.mus.gain.cancelScheduledValues(t); Snd.mus.gain.setTargetAtTime(0.14, t, 0.05); Snd.mus.gain.setTargetAtTime(0.42, t + sec, 0.3); } },
+  duck(sec) { this.duckUntil = performance.now() + sec * 1000; if (Snd.mus && Snd.ac) { const t = Snd.ac.currentTime; Snd.mus.gain.cancelScheduledValues(t); Snd.mus.gain.setTargetAtTime(0.14, t, 0.05); Snd.mus.gain.setTargetAtTime(0.42, t + sec, 0.3); } },
 };
 
 Music.init();
