@@ -236,12 +236,12 @@ const Music = {
     this.next = Snd.ac.currentTime + 0.1;
     this.timer = setInterval(() => this.tick(), 25);
   },
-  // Main theme "The Great Paper Chase" (audio/main_theme.mp3): plays on menus and during stages / pause; boss + chase + results keep the procedural beat. Falls back silently if the file is missing.
-  FILE_MODES: { menu: 1, stage: 1, pause: 1 },
+  // Main theme "16-Bit Pursuit" (audio/16-Bit_Pursuit.mp3): plays on menus and during stages / pause; boss + chase + results keep the procedural beat. Falls back silently if the file is missing.
+  FILE_MODES: { menu: 1, stage: 1, pause: 1, boss: 1, chase: 1, result: 1 },   // every mode uses the new theme; the old procedural beat is only a fallback if the file is missing
   file: null, fileOk: true, duckUntil: 0,
   initFile() {
     try {
-      const a = new Audio('audio/main_theme.mp3'); a.loop = true; a.preload = 'auto'; a.volume = 0.55;
+      const a = new Audio('audio/16-Bit_Pursuit.mp3'); a.loop = true; a.preload = 'auto'; a.volume = 0.55;
       a.addEventListener('error', () => { this.fileOk = false; }); this.file = a;
     } catch (_) { this.fileOk = false; }
   },
@@ -251,6 +251,7 @@ const Music = {
     if (want) {
       const v = (this.mode === 'pause' ? 0.2 : 0.55) * (performance.now() < this.duckUntil ? 0.3 : 1);
       if (Math.abs(a.volume - v) > 0.01) a.volume = v;
+      const pr = this.mode === 'boss' ? 1.12 : this.mode === 'chase' ? 1.08 : 1; if (a.playbackRate !== pr) a.playbackRate = pr;   // tension without bringing back the old tune
       if (a.paused) { const p = a.play(); if (p && p.catch) p.catch(() => { }); }
     } else if (!a.paused) a.pause();
     return want && !a.paused;
