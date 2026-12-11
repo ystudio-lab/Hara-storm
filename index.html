@@ -1486,12 +1486,13 @@ const SIDE_WEAPONS = {
   hmg: { en: 'HEAVY MG', ar: 'رشاش تقيل', rate: 9, dmg: 8, spd: 520, spread: 0.07, pellets: 1, life: 0.9, col: '#ffd24d', snd: 'smg' },
   carbine: { en: 'CARBINE', ar: 'كاربين', rate: 5.5, dmg: 12, spd: 560, spread: 0.04, pellets: 1, life: 0.8, col: '#fff2b0', snd: 'pistol' },
   dual: { en: 'DUAL REVOLVERS', ar: 'مسدسين', rate: 8.5, dmg: 8, spd: 440, spread: 0.06, pellets: 1, life: 0.8, col: '#ffe680', snd: 'pistol' },
-  H: { en: 'HEAVY MG', ar: 'رشاش تقيل', rate: 12, dmg: 9, spd: 520, spread: 0.06, pellets: 1, life: 0.9, ammo: 200, col: '#ffd24d', snd: 'smg', letter: 'H' },
-  S: { en: 'SHOTGUN', ar: 'خرطوش', rate: 1.8, dmg: 14, spd: 440, spread: 0.26, pellets: 6, life: 0.36, ammo: 30, col: '#ffaa55', snd: 'shotgun', letter: 'S' },
-  F: { en: 'BUTANE FLAME', ar: 'لهب بوتاجاز', rate: 22, dmg: 4, spd: 230, spread: 0.16, pellets: 1, life: 0.38, ammo: 150, flame: true, snd: 'flame', letter: 'F' },
+  H: { en: 'HEAVY MG', call: 'HEAVY MACHINE GUN!', ar: 'رشاش تقيل', rate: 12, dmg: 9, spd: 520, spread: 0.06, pellets: 1, life: 0.9, ammo: 200, col: '#ffd24d', snd: 'smg', letter: 'H' },
+  S: { en: 'SHOTGUN', call: 'SHOTGUN!', ar: 'خرطوش', rate: 1.8, dmg: 14, spd: 440, spread: 0.26, pellets: 6, life: 0.36, ammo: 40, col: '#ffaa55', snd: 'shotgun', letter: 'S' },
+  R: { en: 'ROCKET LAUNCHER', call: 'ROCKET LAUNCHER!', ar: 'آر بي جي', rate: 1.5, dmg: 10, blast: 46, spd: 330, spread: 0, pellets: 1, life: 1.5, ammo: 15, col: '#ff9926', snd: 'shotgun', letter: 'R', rocket: true },
+  F: { en: 'BUTANE FLAME', call: 'FLAMETHROWER!', ar: 'لهب بوتاجاز', rate: 22, dmg: 4, spd: 230, spread: 0.16, pellets: 1, life: 0.38, ammo: 150, flame: true, snd: 'flame', letter: 'F' },
 };
 const HERO_BASE_WEAPON = ['revolver', 'shotgunBase', 'pistol', 'cavalry', 'hmg', 'carbine', 'dual'];
-const PICKUP_ORDER = ['H', 'S', 'TEA', 'F'];
+const PICKUP_ORDER = ['H', 'S', 'R', 'TEA', 'BOMB', 'F'];
 
 function sideInput(pid = 1) {
   const o = { mx: 0, up: false, down: false, jump: false, fire: false, ab: false };
@@ -1513,7 +1514,7 @@ function sideInput(pid = 1) {
   o.up = !!(keys.KeyW || (solo && keys.ArrowUp)); o.down = !!(keys.KeyS || (solo && keys.ArrowDown));
   o.jump = !!(pressed.Space || pressed.KeyL || pressed.KeyX);
   o.fire = !!(mouse.down || keys.KeyJ || keys.KeyZ);
-  o.ab = !!(mouse.rclick || pressed.KeyE || pressed.KeyK || pressed.KeyQ);
+  o.ab = !!(mouse.rclick || pressed.KeyE || pressed.KeyK);   // Q / Tab = switch weapon
   if (!solo) return touchMode ? Object.assign(o, { mx: Math.abs(vpad.sx) > 0.3 ? Math.sign(vpad.sx) : 0, up: vpad.sy < -0.5, down: vpad.sy > 0.5, jump: vpad.swap, fire: touchFireHeld(), ab: vpad.skill }) : o;
   if (touchMode) {
     o.mx = Math.abs(vpad.sx) > 0.3 ? Math.sign(vpad.sx) : 0; o.up = vpad.sy < -0.5; o.down = vpad.sy > 0.5;
@@ -1760,7 +1761,7 @@ class SideHero {
     Object.assign(this, { role, region, pid, team: 0, alive: true, x: 60, y: GROUND, vx: 0, vy: 0, onGround: true, facing: 1, crouch: false, aim: [1, 0] });
     this.st = buildStats(role, region); this.hp = this.maxHp = this.st.hp;
     this.dmgMul = this.st.dmg / ROLES[role].dmg; this.rateMul = this.st.rate / ROLES[role].rate;
-    this.wpn = HERO_BASE_WEAPON[role]; this.ammo = Infinity; this.fireCd = 0; this.fireT = 0;
+    this.wpn = HERO_BASE_WEAPON[role]; this.base = this.wpn; this.carry = {}; this.ammo = Infinity; this.fireCd = 0; this.fireT = 0;
     this.maxCh = 3; this.charges = 3; this.abCd = 0; this.inv = 0; this.flash = 0; this.anim = 0; this.talk = 0; this.mouseT = 0; this.buffs = {};
     this.stats = { shots: 0, hits: 0, dmg: 0, kills: 0 }; this.r = 8; this.deadT = 0;
   }
@@ -1768,6 +1769,25 @@ class SideHero {
   get nameEn() { return ROLES[this.role].en; }
   stat(k) { let v = this.st[k]; for (const id in this.buffs) { const m = this.buffs[id].m[k]; if (m) v *= m; } return v; }
   weapon() { return SIDE_WEAPONS[this.wpn]; }
+  // ---- carried weapons: P (hero's own gun, endless) + any of H / S / R / F picked up, each with its own ammo
+  slotId() { return SIDE_WEAPONS[this.wpn].letter || 'P'; }
+  slots() { return ['P', ...['H', 'S', 'R', 'F'].filter(k => this.carry && this.carry[k] > 0)]; }
+  equip(id) {
+    if (id === 'P' || !(this.carry[id] > 0)) { this.wpn = this.base; this.ammo = Infinity; } else { this.wpn = id; this.ammo = this.carry[id]; }
+    this.fireCd = Math.max(this.fireCd, 0.1);
+  }
+  cycleWeapon(d = 1) {
+    const s = this.slots(); if (s.length < 2) { Snd.tone(180, 0.05, 'square', 0.03, 0); return; }
+    this.equip(s[(s.indexOf(this.slotId()) + d + s.length) % s.length]); Snd.tone(540, 0.05, 'square', 0.05, 160);
+    FX.text(this.x, this.y - 46, this.weapon().en, '#ffd24d');
+  }
+  pickWeapon(id) {
+    const w = SIDE_WEAPONS[id], dup = this.carry[id] > 0;
+    this.carry[id] = dup ? Math.min(w.ammo * 2, this.carry[id] + Math.ceil(w.ammo * 0.5)) : w.ammo;
+    this.equip(id);
+    FX.text(this.x, this.y - 50, dup ? `${w.letter}  +AMMO` : w.call || w.en, '#ffd24d'); Banner.set(w.call || w.en, 0.9);
+    Snd.tone(520, 0.07, 'square', 0.06, 0); setTimeout(() => Snd.tone(780, 0.07, 'square', 0.06, 0), 70); setTimeout(() => Snd.tone(1040, 0.12, 'square', 0.06, 0), 140);
+  }
   box() { if (this.inTuk && scene && scene.tuk) return scene.tuk.box(); const h = this.crouch ? 18 : 30; return { x: this.x - 7, y: this.y - h, w: 14, h }; }
   gun() { const [ax, ay] = this.aim; const gy = this.y - (this.crouch ? 10 : 19); return [this.x + ax * 10 + (ax === 0 ? this.facing * 2 : 0), gy + ay * 10]; }
   update(dt, sc) {
@@ -1781,6 +1801,10 @@ class SideHero {
     const MP = this.remote && this.rin ? { x: (this.rin.ax || 0) - sc.cam, y: this.rin.ay || 0 } : mouse;
     if (this.remote ? (this.rin && this.rin.ma) : (this.pid === 1 && mouse.moved && !touchMode)) this.mouseT = 2;
     this.inp = inp;   // the tuktuk reads its driver's input from here
+    if (!this.remote && !sc.finished) {   // weapon switching: Q / Tab / pad LB cycle, 1-5 pick a slot (P2: Numpad3)
+      if (this.pid === 1 ? (pressed.Tab || pressed.KeyQ || padJust(0, 4)) : pressed.Numpad3) this.cycleWeapon(1);
+      if (this.pid === 1) ['P', 'H', 'S', 'R', 'F'].forEach((id, i) => { if (pressed['Digit' + (i + 1)]) { if (id === 'P' || this.carry[id] > 0) { this.equip(id); Snd.tone(540, 0.05, 'square', 0.05, 160); FX.text(this.x, this.y - 46, this.weapon().en, '#ffd24d'); } } });
+    }
     if (this.inTuk) { this.crouch = false; this.vx = this.vy = 0; this.onGround = true; return; }
     if (inp.jump && sc.tuk && sc.tuk.canMount(this)) { sc.tuk.mount(this); return; }
     // movement
@@ -1818,12 +1842,12 @@ class SideHero {
     const [gx, gy] = this.gun(), base = Math.atan2(this.aim[1], this.aim[0]);
     for (let i = 0; i < w.pellets; i++) {
       const a = base + (w.pellets > 1 ? (i / (w.pellets - 1) - 0.5) * w.spread * 2 : rnd(-w.spread, w.spread));
-      sc.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * w.spd, vy: Math.sin(a) * w.spd, dmg: w.dmg * this.dmgMul, life: w.life * rnd(0.9, 1.1), team: 0, pierce: w.pierce || 1, flame: w.flame, col: w.col, hit: [], owner: this });
+      sc.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * w.spd, vy: Math.sin(a) * w.spd, dmg: w.dmg * this.dmgMul, life: w.life * rnd(0.9, 1.1), team: 0, pierce: w.pierce || 1, flame: w.flame, rocket: w.rocket, blast: w.blast ? w.blast * this.dmgMul : 0, col: w.col, hit: [], owner: this });
     }
     if (w.flame) { if (Snd.gate('flame', 90)) Snd.nz && Snd.ready() && Snd.nz(Snd.ac.currentTime, 0.12, 0.12, 'bandpass', 700, 1.2); }
     else Snd.gun(w.snd);
     FX.spark(gx + this.aim[0] * 3, gy + this.aim[1] * 3, '#fff2a0');
-    if (this.ammo !== Infinity) { this.ammo--; if (this.ammo <= 0) { this.wpn = HERO_BASE_WEAPON[this.role]; this.ammo = Infinity; FX.text(this.x, this.y - 44, 'خلصت الذخيرة!', '#ff8059'); } }
+    if (this.ammo !== Infinity) { this.ammo--; if (this.carry[this.wpn] !== undefined) this.carry[this.wpn] = this.ammo; if (this.ammo <= 0) { delete this.carry[this.wpn]; this.equip('P'); FX.text(this.x, this.y - 44, 'خلصت الذخيرة! → [P]', '#ff8059'); } }
   }
   special(sc) {
     if (this.charges <= 0) return;
@@ -3208,14 +3232,16 @@ function drawAmmoHUD(sc) {
   const items = [];
   if (sc.lootTotal) items.push(['hChest', `${sc.lootGot}/${sc.lootTotal}`, 1, '#ffd24d']);
   if (sc.hostages && sc.hostages.length) items.push(['hHost', `${sc.rescued}/${sc.hostages.length}`, 1, '#9dff9d']);
-  items.push(['hPistol', '∞', 1, '#f4efe6']);
-  items.push(['hHmg', h.wpn === 'H' ? String(h.ammo) : '150', h.wpn === 'H' ? 1 : 0.5, '#ffd24d']);
-  items.push(['hShot', h.wpn === 'S' ? String(h.ammo) : '30', h.wpn === 'S' ? 1 : 0.5, '#ff9955']);
+  const cur = h.slotId ? h.slotId() : 'P', cr = h.carry || {}, cnt = k => cr[k] > 0 ? String(cr[k]) : '--';
+  items.push(['hPistol', '∞', cur === 'P' ? 1 : 0.5, '#f4efe6']);
+  items.push(['hHmg', cnt('H'), cur === 'H' ? 1 : 0.45, '#ffd24d']);
+  items.push(['hShot', cnt('S'), cur === 'S' ? 1 : 0.45, '#ff9955']);
+  items.push(['R', cnt('R'), cur === 'R' ? 1 : 0.45, '#9dd36a']);
   items.push(['hDyn', 'x' + String(Math.max(0, h.charges)).padStart(2, '0'), 1, '#ff7359']);
   const cw = W / items.length;
   items.forEach(([ic, tx, al, col], i) => {
-    const r = S1.R[ic], cx = cw * i + cw / 2, tw = Math.min(40, tx.length * 7 + 2), x0 = cx - (r[2] + 4 + tw) / 2;
-    s1(ic, x0, 262 - r[3] / 2, 'tl', al); ctx.globalAlpha = al; txt(tx, x0 + r[2] + 4, 256, { size: 11, bold: true, color: col }); ctx.globalAlpha = 1;
+    const r = ic === 'R' ? [0, 0, 11, 11] : S1.R[ic], cx = cw * i + cw / 2, tw = Math.min(40, tx.length * 7 + 2), x0 = cx - (r[2] + 4 + tw) / 2;
+    if (ic === 'R') { ctx.globalAlpha = al; R(ctx, x0, 257, 11, 11, '#15120e'); R(ctx, x0 + 1, 258, 9, 9, '#e0b030'); R(ctx, x0 + 2, 259, 7, 7, '#3a2c10'); txt('R', x0 + 5.5, 258, { size: 8, bold: true, align: 'center', color: '#ffd24d', shadow: false }); ctx.globalAlpha = 1; } else s1(ic, x0, 262 - r[3] / 2, 'tl', al); ctx.globalAlpha = al; txt(tx, x0 + r[2] + 4, 256, { size: 11, bold: true, color: col }); ctx.globalAlpha = 1;
   });
 }
 
@@ -3486,6 +3512,7 @@ SCENES.S11 = {
     }
     s.burst = true; Snd.hit(); this.shake = Math.max(this.shake, 3); FX.ring(s.cx, s.y + s.h / 2, 22, '#d9c08c', 0.3);
     const [c1, c2] = COVER_DEBRIS[s.kind]; for (let i = 0; i < 12; i++) FX.add({ k: 'p', x: s.cx + rnd(-s.w / 2, s.w / 2), y: s.y + rnd(0, s.h), vx: rnd(-90, 90), vy: rnd(-150, -30), col: i % 2 ? c1 : c2, d: 0.7 });
+    if (s.kind === 'crate') this.dropSupply(s.cx, s.y + s.h / 2, 0.55);
     if (s.kind === 'barrel') this.blast(s.cx, s.y + s.h / 2, 46, 60, null, false);   // oil barrels are explosive: hurts enemies AND heroes, chains into neighbours
   },
   drawHazards() {
@@ -3557,7 +3584,11 @@ SCENES.S11 = {
     for (const hs of this.hostages) if (hs.state === 'tied' && Math.abs(hs.x - x) < r) this.free(hs);
     FX.boom(x, y + 6, r * 0.6); this.shake = Math.max(this.shake, 3);
   },
-  onKill(e, owner) { if (owner && owner.stats) owner.stats.kills++; this.score += e.boss ? 10000 : 100; if (!e.boss) cameoAdd(this, 9); },
+  dropSupply(x, y, chance = 1) {   // metallic weapon crate / bomb box that bounces out of broken cover and elite thugs
+    if (Math.random() > chance || this.pickups.filter(p => !p.type.startsWith('L_') && p.type !== 'TEA').length >= 3) return;
+    const type = pick(['H', 'S', 'R', 'BOMB', 'H', 'S', 'BOMB']); this.pickups.push({ x, y: y - 8, vy: -210, type, t: 0 }); FX.ring(x, y, 12, '#cfd3d8', 0.25);
+  },
+  onKill(e, owner) { if (!e.boss && ['seksak', 'thrower', 'sniper'].includes(e.kind)) this.dropSupply(e.x, e.y - 20, 0.45); if (owner && owner.stats) owner.stats.kills++; this.score += e.boss ? 10000 : 100; if (!e.boss) cameoAdd(this, 9); },
   hitProp(p, owner) {
     if (p.used) return;
     if (p.kind === 'laundry') {
@@ -3590,6 +3621,8 @@ SCENES.S11 = {
   collect(p, h) {
     if (p.type.startsWith('L_')) { const k = p.type.slice(2), L = LOOT[k]; this.loot[k] = (this.loot[k] || 0) + 1; this.lootGot++; this.lootPts += L.v; this.score += L.v; FX.text(h.x, h.y - 50, `${L.ar}  +${fmtN(L.v)}`, '#ffd24d'); FX.ring(h.x, h.y - 20, 18, '#ffd24d', 0.3); Snd.coin(); Voice.play('loot'); return; }
     if (p.type === 'TEA') { h.heal(Math.round(h.maxHp * 0.4)); FX.text(h.x, h.y - 50, 'شاي في الخمسينة! +40% HP', '#80ff80'); Snd.tea(); Voice.play('tea'); }
+    else if (p.type === 'BOMB') { h.charges = Math.min(20, (h.charges || 0) + 5); FX.text(h.x, h.y - 50, '+5 BOMB', '#80c8ff'); FX.ring(h.x, h.y - 20, 16, '#80c8ff', 0.3); Snd.ok(); }
+    else if (h.pickWeapon) h.pickWeapon(p.type);
     else { const w = SIDE_WEAPONS[p.type]; h.wpn = p.type; h.ammo = w.ammo; FX.text(h.x, h.y - 50, `${w.en}!  ${w.ar}`, '#ffd24d'); Snd.ok(); }
     this.score += 500;
   },
@@ -3624,6 +3657,7 @@ SCENES.S11 = {
       this.bossStarted = true; this.camMin = this.camMax = ARENA_L; this.boss.activate(); this.bossUI.on = true;
     }
     if (this.bossStarted) Object.assign(this.bossUI, { hp: this.boss.hp, max: this.boss.max, phase: this.boss.phase, on: this.boss.alive });
+    if (mouse.click && this.heroes.length === 1 && mouse.x >= ARMS_BOX.x && mouse.x <= ARMS_BOX.x + ARMS_BOX.w && mouse.y >= ARMS_BOX.y && mouse.y <= ARMS_BOX.y + ARMS_BOX.h + 8) { this.heroes[0].cycleWeapon(1); mouse.click = false; mouse.down = false; }   // tap the weapon slot to switch
     this._gdt = dt; GRADE.badge = Math.max(0, GRADE.badge - dt);
     this.updateBullets(dt); this.updateLobs(dt); this.updateHostages(dt); this.updateActors(dt);
     for (const p of this.puddles) { p.t -= dt; for (const e of this.hostiles()) if (Math.abs(e.x - p.x) < 34 && e.onGround) e.slowFor(0.45, 0.3); }
@@ -3646,6 +3680,7 @@ SCENES.S11 = {
   updateBullets(dt) {
     for (const b of this.bullets) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+      if (b.rocket && Math.random() < 0.9) FX.add({ k: 'p', x: b.x - b.vx * 0.012, y: b.y - b.vy * 0.012, vx: rnd(-25, 25), vy: rnd(-25, 25), col: pick(['#ffd24d', '#ff9926', '#a8a8a8']), d: 0.3 });
       if (b.flame) { b.vx *= 0.96; b.vy = b.vy * 0.96 - 40 * dt; }
       if (b.y > GROUND + 2) { b.life = 0; FX.spark(b.x, GROUND, '#cccccc'); continue; }
       { const so = this.pointInSolid(b.x, b.y); if (so) { b.life = 0; FX.spark(b.x, b.y, '#d9c08c'); if (so.kind === 'coop' && b.team === 0) this.hitCoop(so); if (COVER_KEY[so.kind]) this.hitCover(so); if (so.kind === 'brk' && b.team === 0) { so.hits = (so.hits || 0) + 1; if (so.hits >= 16) this.smash(so, b.owner); } continue; } }
@@ -3678,6 +3713,7 @@ SCENES.S11 = {
         }
       }
     }
+    for (const b of this.bullets) if (b.rocket && b.life <= 0 && !b.boomed) { b.boomed = true; this.blast(b.x, Math.min(b.y, GROUND - 4), 40, b.blast || 40, b.owner, true); Snd.boom && Snd.boom(); }
     this.bullets = this.bullets.filter(b => b.life > 0 && b.x > this.cam - 40 && b.x < this.cam + W + 40 && b.y > -40);
   },
   updateLobs(dt) {
@@ -3701,7 +3737,7 @@ SCENES.S11 = {
     }
     this.enemyLobs = this.enemyLobs.filter(l => !l.done);
     for (const p of this.pickups) {
-      p.t += dt; p.vy += GRAV * dt; p.y = Math.min(this.floorY || GROUND, p.y + p.vy * dt); if (p.y >= (this.floorY || GROUND)) p.vy = 0;
+      p.t += dt; p.vy += GRAV * dt; p.y = Math.min(this.floorY || GROUND, p.y + p.vy * dt); if (p.y >= (this.floorY || GROUND)) p.vy = p.vy > 90 ? -p.vy * 0.4 : 0;   // supply crates bounce
       for (const h of this.heroes) { const hb = h.box(); if (!p.done && h.alive && p.t > 0.3 && Math.abs(p.x - h.x) < 14 && p.y > hb.y) { p.done = true; this.collect(p, h); } }
     }
     this.pickups = this.pickups.filter(p => !p.done);
@@ -3763,6 +3799,7 @@ SCENES.S11 = {
   drawProjectiles(SS) {
     for (const b of this.bullets) {
       if (b.flame) { const k = 1 - b.life / 0.4; ctx.fillStyle = k < 0.4 ? '#fff2a0' : k < 0.7 ? '#ff9926' : 'rgba(200,60,20,0.8)'; const r = 2 + k * 5; ctx.fillRect(Math.round(b.x - r / 2), Math.round(b.y - r / 2), Math.round(r), Math.round(r)); }
+      else if (b.rocket) { ctx.save(); ctx.translate(Math.round(b.x), Math.round(b.y)); ctx.rotate(Math.atan2(b.vy, b.vx)); R(ctx, -6, -2, 9, 4, '#1a1612'); R(ctx, -5, -1, 7, 2, '#8d9298'); R(ctx, 2, -2, 3, 4, '#d9392b'); R(ctx, 4, -1, 2, 2, '#ffd24d'); R(ctx, -8, -1, 3, 2, Math.floor(performance.now() / 60) % 2 ? '#ffd24d' : '#ff6a1a'); ctx.restore(); }
       else if (b.team === 0) { ctx.strokeStyle = b.col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - b.vx * 0.012, b.y - b.vy * 0.012); ctx.stroke(); }
       else { R(ctx, b.x - 2, b.y - 1, 4, 3, '#ff5940'); R(ctx, b.x - 1, b.y, 2, 1, '#ffe080'); }
     }
@@ -3790,6 +3827,16 @@ SCENES.S11 = {
     const x = Math.round(p.x), y = Math.round(p.y), blink = p.t > 6 && Math.floor(p.t * 8) % 2;
     if (p.type.startsWith('L_')) { const nm = p.type.slice(2), bob = Math.round(Math.sin(p.t * 5)); shadowOval(x, y, 9, 2); if (!s1(nm, x, y - 1 + bob, 'bc')) R(ctx, x - 6, y - 12, 12, 12, '#ffd24d'); if (Math.floor(p.t * 5) % 3 === 0) { R(ctx, x + 8, y - 28, 1, 5, '#fff2b0'); R(ctx, x + 6, y - 26, 5, 1, '#fff2b0'); } return; }
     if (blink) return;
+    if (['H', 'S', 'R', 'F', 'BOMB'].includes(p.type)) {   // bouncing metallic supply crate with a gold arcade letter badge
+      const bob = Math.round(Math.abs(Math.sin(p.t * 4)) * 1), bomb = p.type === 'BOMB', cx = x - 9, cy = y - 15 - bob;
+      shadowOval(x, y, 9, 2);
+      R(ctx, cx - 1, cy - 1, 20, 17, '#14110d'); R(ctx, cx, cy, 18, 15, bomb ? '#59673a' : '#6c7380'); R(ctx, cx, cy, 18, 2, bomb ? '#8a9a5a' : '#aab2bf'); R(ctx, cx, cy + 13, 18, 2, bomb ? '#3a4526' : '#444a55');
+      R(ctx, cx + 1, cy + 1, 1, 1, '#e8e8e8'); R(ctx, cx + 16, cy + 1, 1, 1, '#e8e8e8'); R(ctx, cx + 1, cy + 12, 1, 1, '#2a2e36'); R(ctx, cx + 16, cy + 12, 1, 1, '#2a2e36');
+      if (bomb) { R(ctx, cx + 3, cy + 4, 12, 8, '#2f3a1c'); txt('+5', x, cy + 2, { size: 9, bold: true, align: 'center', color: '#ffd24d', shadow: false }); }
+      else { R(ctx, cx + 4, cy + 3, 10, 10, '#d9a82a'); R(ctx, cx + 5, cy + 4, 8, 8, '#2a2112'); txt(p.type, x, cy + 3, { size: 9, bold: true, align: 'center', color: '#ffd24d', shadow: false }); }
+      if (Math.floor(p.t * 5) % 3 === 0) { R(ctx, x + 8, cy - 5, 1, 5, '#fff2b0'); R(ctx, x + 6, cy - 3, 5, 1, '#fff2b0'); }
+      return;
+    }
     if (p.type === 'TEA') { if (SPR.sheet) ctx.drawImage(SPR.sheet.teaFx, x - SPR.sheet.teaFx.width / 2, y - SPR.sheet.teaFx.height - 1); else { R(ctx, x - 5, y - 10, 10, 10, '#d9e6f2'); R(ctx, x - 3, y - 7, 6, 5, '#a6401a'); } return; }
     const SP = SPR.sheet, spr = SP && (p.type === 'H' ? SP.crateH : p.type === 'S' ? SP.crateS : SP.gasRed);
     if (spr) { const bob = Math.round(Math.sin(p.t * 5) * 1); shadowOval(x, y, 7, 2); ctx.drawImage(spr, x - Math.round(spr.width / 2), y - spr.height - 1 + bob); if (p.type === 'F') txt('F', x, y - spr.height - 9, { size: 8, align: 'center', color: '#ff9955', bold: true }); return; }
@@ -3810,24 +3857,73 @@ function drawHeroPanel(h, ox) {
   txt(h.nameEn, ox + 34, 15, { size: 7, color: '#bfa680', maxW: 80 });
   bar(ox + 34, 25, 76, 5, h.hp / h.maxHp, h.hp / h.maxHp < 0.3 ? '#e64033' : '#59d959');
   txt('ARMS', ox + 118, 4, { size: 7, color: '#b39966' }); txt(h.ammo === Infinity ? '∞' : String(h.ammo), ox + 148, 2, { size: 11, color: '#ffe680', bold: true });
-  txt(`${w.en}`, ox + 118, 15, { size: 7, color: w.letter ? '#ffd24d' : '#f2e6c8', maxW: 74 });
+  txt(`${w.en}`, ox + 118, 15, { size: 7, color: w.letter ? '#ffd24d' : '#f2e6c8', maxW: 42 });
   txt('BOMB', ox + 118, 27, { size: 7, color: '#b39966' }); txt(`${h.charges}`, ox + 148, 25, { size: 11, color: '#80c8ff', bold: true });
   bar(ox + 160, 31, 30, 2, h.charges >= (h.maxCh || 2) ? 1 : 1 - h.abCd / h.stat('cd'), '#59b3ff');
   txt(ROLES[h.role].abAr, ox + 192, 15, { size: 7, align: 'right', color: '#80ff80', maxW: 30 });
   if (h.buffs.tea) txt('شاي ⚡', ox + 34, 31, { size: 7, color: '#80ff80' });
   if (!h.alive) { ctx.fillStyle = 'rgba(77,0,0,0.65)'; ctx.fillRect(ox, 2, 196, 40); txt('K.O.', ox + 98, 14, { size: 12, align: 'center', color: '#ff6659', bold: true }); }
 }
+// ---- top-right: beveled olive-metal frame = active weapon slot (gun silhouette + gold letter badge + carried-slot pips) beside the hero portrait
+const ARMS_BOX = { x: 348, y: 2, w: 58, h: 31 }, PORT_BOX = { x: 408, y: 2, w: 42, h: 46 };
+function metalFrame(x, y, w, h) {
+  R(ctx, x, y, w, h, '#23251c'); R(ctx, x + 1, y + 1, w - 2, h - 2, '#6f7260'); R(ctx, x + 1, y + 1, w - 2, 1, '#a9ad95'); R(ctx, x + 1, y + 1, 1, h - 2, '#a9ad95');
+  R(ctx, x + 1, y + h - 2, w - 2, 1, '#43463a'); R(ctx, x + w - 2, y + 1, 1, h - 2, '#43463a');
+  R(ctx, x + 3, y + 3, w - 6, h - 6, '#2e3024'); R(ctx, x + 4, y + 4, w - 8, h - 8, '#8a8466'); R(ctx, x + 4, y + 4, w - 8, 1, '#a39d7c'); R(ctx, x + 4, y + h - 5, w - 8, 1, '#6f6a50');
+}
+function drawGunIcon(id, x, y) {   // 30x11 pixel silhouettes, facing right
+  const K = '#15120e';
+  if (id === 'H') {   // heavy machine gun: long barrel, receiver, wood stock, brass belt
+    R(ctx, x + 15, y + 3, 15, 2, K); R(ctx, x + 16, y + 3, 14, 1, '#7d848e'); R(ctx, x + 27, y + 2, 3, 4, K); R(ctx, x + 12, y + 2, 12, 5, K); R(ctx, x + 13, y + 3, 10, 3, '#464b54'); R(ctx, x + 13, y + 3, 10, 1, '#6a717c');
+    R(ctx, x + 3, y + 3, 10, 5, K); R(ctx, x + 4, y + 4, 8, 3, '#8a5a32'); R(ctx, x + 12, y + 6, 4, 5, K); R(ctx, x + 13, y + 7, 2, 3, '#d9a82a'); R(ctx, x + 9, y + 7, 3, 3, K); R(ctx, x + 10, y + 8, 1, 1, '#d9a82a'); R(ctx, x + 20, y + 6, 2, 4, K);
+  } else if (id === 'S') {   // pump shotgun
+    R(ctx, x + 10, y + 2, 20, 2, K); R(ctx, x + 11, y + 2, 19, 1, '#aab2bf'); R(ctx, x + 10, y + 4, 17, 2, K); R(ctx, x + 11, y + 4, 15, 1, '#6b727d'); R(ctx, x + 17, y + 5, 7, 3, K); R(ctx, x + 18, y + 6, 5, 1, '#8a5a32');
+    R(ctx, x + 1, y + 3, 11, 6, K); R(ctx, x + 2, y + 4, 9, 4, '#8a5a32'); R(ctx, x + 2, y + 4, 9, 1, '#b07a4a');
+  } else if (id === 'R') {   // rocket launcher tube + warhead
+    R(ctx, x + 2, y + 2, 21, 6, K); R(ctx, x + 3, y + 3, 19, 4, '#5d6b45'); R(ctx, x + 3, y + 3, 19, 1, '#86966a'); R(ctx, x + 22, y + 1, 3, 8, K); R(ctx, x + 23, y + 2, 1, 6, '#9aa0a8');
+    R(ctx, x + 24, y + 3, 6, 4, K); R(ctx, x + 25, y + 4, 4, 2, '#d9392b'); R(ctx, x + 28, y + 4, 1, 2, '#ffd24d'); R(ctx, x + 10, y + 7, 4, 4, K); R(ctx, x + 11, y + 8, 2, 2, '#46361f'); R(ctx, x, y + 3, 3, 4, K); R(ctx, x + 1, y + 4, 1, 2, '#ff9926');
+  } else if (id === 'F') {   // butane flame
+    R(ctx, x + 2, y + 1, 9, 9, K); R(ctx, x + 3, y + 2, 7, 7, '#c9432e'); R(ctx, x + 3, y + 2, 7, 1, '#e87a62'); R(ctx, x + 11, y + 4, 12, 3, K); R(ctx, x + 12, y + 5, 10, 1, '#9aa0a8'); R(ctx, x + 23, y + 3, 3, 5, K);
+    R(ctx, x + 26, y + 4, 4, 3, '#ff9926'); R(ctx, x + 27, y + 5, 2, 1, '#fff2a0');
+  } else {   // pistol / revolver
+    R(ctx, x + 9, y + 2, 17, 4, K); R(ctx, x + 10, y + 3, 15, 2, '#9aa0a8'); R(ctx, x + 10, y + 3, 15, 1, '#c9ced6'); R(ctx, x + 9, y + 5, 7, 6, K); R(ctx, x + 10, y + 6, 5, 4, '#6a4a2e'); R(ctx, x + 16, y + 5, 4, 3, K); R(ctx, x + 17, y + 5, 2, 1, '#6b727d');
+  }
+}
+function drawArmsFrame(h, sc) {
+  if (!h) return;
+  ctx.save(); ctx.imageSmoothingEnabled = false;
+  const A = ARMS_BOX, B = PORT_BOX, id = h.slotId(), slots = h.slots();
+  metalFrame(A.x, A.y, A.w, A.h); metalFrame(B.x, B.y, B.w, B.h);
+  R(ctx, A.x + 56, A.y + 5, 3, 4, '#6f7260');   // joint between the two plates
+  // gold-bordered letter badge + gun silhouette
+  const bx = A.x + 6, by = A.y + 6; R(ctx, bx - 1, by - 1, 13, 13, '#15120e'); R(ctx, bx, by, 11, 11, '#e0b030'); R(ctx, bx + 1, by + 1, 9, 9, '#3a2c10'); R(ctx, bx + 1, by + 1, 9, 1, '#fff0a0');
+  txt(id, bx + 5.5, by + 1, { size: 9, bold: true, align: 'center', color: '#ffd24d', shadow: false });
+  drawGunIcon(id, A.x + 19, by);
+  // carried-slot pips (P H S R F) — lit = carried, bright frame = equipped
+  const all = ['P', 'H', 'S', 'R', 'F'], px0 = A.x + 6;
+  all.forEach((k, i) => { const has = slots.includes(k), on = k === id, x = px0 + i * 6.5 | 0; R(ctx, x, A.y + 22, 5, 5, '#15120e'); R(ctx, x + 1, A.y + 23, 3, 3, !has ? '#4a4c3c' : on ? '#ffd24d' : '#c9a63c'); if (on) R(ctx, x, A.y + 28, 5, 1, '#ffd24d'); });
+  txt(h.ammo === Infinity ? '∞' : String(h.ammo), A.x + A.w - 5, A.y + 21, { size: 8, bold: true, align: 'right', color: '#fff2b0', shadow: false });
+  // hero portrait
+  const pc = SPR.sheet && SPR.sheet.portrait && SPR.sheet.portrait[h.role];
+  ctx.save(); ctx.beginPath(); ctx.rect(B.x + 5, B.y + 5, B.w - 10, B.h - 10); ctx.clip(); R(ctx, B.x + 5, B.y + 5, B.w - 10, B.h - 10, REGIONS[h.region] ? REGIONS[h.region].col : '#556');
+  if (pc) { const k = Math.max((B.w - 10) / pc.width, (B.h - 10) / pc.height), pw = Math.round(pc.width * k), ph = Math.round(pc.height * k); ctx.drawImage(pc, Math.round(B.x + B.w / 2 - pw / 2), B.y + B.h - 5 - ph, pw, ph); }
+  ctx.restore();
+  if (!h.alive) { ctx.fillStyle = 'rgba(77,0,0,0.6)'; ctx.fillRect(B.x + 5, B.y + 5, B.w - 10, B.h - 10); }
+  txt('Q / TAB', A.x + A.w / 2, A.y + A.h + 1, { size: 6, align: 'center', color: '#e8e0c8' });
+  ctx.restore();
+}
 function drawSideHUD(sc) {
   drawHeroPanel(sc.heroes[0], 2);
   const two = sc.heroes.length > 1;
   if (two) drawHeroPanel(sc.heroes[1], 256);
-  txt(`SCORE ${String(sc.score).padStart(7, '0')}`, two ? 4 : W - 26, two ? 45 : 3, { size: 9, align: two ? 'left' : 'right', color: '#ffe680', bold: true });
-  txt(sc.hostages.length ? `POW ${sc.rescued}/${sc.hostages.length}  الرهائن` : `STAGE ${Game.stageId}  ${(stageById(Game.stageId) || {}).ar || ''}`, two ? 4 : W - 26, two ? 57 : 15, { size: 8, align: two ? 'left' : 'right', color: sc.hostages.length ? '#80ff80' : '#ffe0a0', maxW: 130 });
+  if (!two) drawArmsFrame(sc.heroes[0], sc);
+  txt(`SCORE ${String(sc.score).padStart(7, '0')}`, two ? 4 : 450, two ? 45 : 50, { size: 9, align: two ? 'left' : 'right', color: '#ffe680', bold: true });
+  txt(sc.hostages.length ? `POW ${sc.rescued}/${sc.hostages.length}  الرهائن` : `STAGE ${Game.stageId}  ${(stageById(Game.stageId) || {}).ar || ''}`, two ? 4 : 450, two ? 57 : 62, { size: 8, align: two ? 'left' : 'right', color: sc.hostages.length ? '#80ff80' : '#ffe0a0', maxW: 130 });
   if (sc.bossUI && sc.bossUI.on) {
     const b = sc.bossUI;
-    txt(`BOSS: ${b.name}`, W / 2 + 40, 44, { size: 10, align: 'center', color: '#ff8059', bold: true });
-    bar(W / 2 - 60, 58, 200, 5, b.hp / b.max, '#d92619');
-    txt(`PHASE ${b.phase}`, W / 2 + 40, 65, { size: 8, align: 'center' });
+    txt(`BOSS: ${b.name}`, W / 2 - 20, 22, { size: 10, align: 'center', color: '#ff8059', bold: true });
+    bar(W / 2 - 120, 35, 200, 5, b.hp / b.max, '#d92619');
+    txt(`PHASE ${b.phase}`, W / 2 - 20, 42, { size: 8, align: 'center' });
   }
   drawAmmoHUD(sc);
   if (touchMode) drawTouchControls(sc);
