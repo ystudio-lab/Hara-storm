@@ -1151,7 +1151,7 @@ SCENES.TITLE = {
 const SEL_HEROES = [0, 1, 2, 3, 4, 5, 6]; // SHAMS · SALAMA · SABETO · QORANS · GEEIDY · AWAD · SAMBO
 const CARD_W = 60, CARD_H = 164, CARD_GAP = 4, CARD_X0 = 18, CARD_Y = 62, TERRA = '#C46B43';
 const SEL_BACK = { x: 4, y: 246, w: 56, h: 16 }, SEL_START = { x: 416, y: 246, w: 60, h: 16 };
-const RG_STRIP = { x: 72, y: 245, w: 336, h: 18 }, RG_PIPS = { x: 214, y: 250 }, RG_L = { x: 274, y: 246, w: 14, h: 16 }, RG_R = { x: 390, y: 246, w: 14, h: 16 }, RG_NAME = { x: 290, y: 246, w: 98, h: 16 };
+const RG_STRIP = { x: 72, y: 245, w: 336, h: 18 }, CR_PIPS = { x: 98, y: 250 }, CR_L = { x: 74, y: 246, w: 16, h: 16 }, CR_R = { x: 390, y: 246, w: 16, h: 16 };   // arcade carousel strip (replaces the old governorate picker)
 function heroStats(i, reg) {
   const s = buildStats(i, reg), role = ROLES[i], w = SIDE_WEAPONS[HERO_BASE_WEAPON[i]];
   const atk = clamp(w.dmg * w.pellets * w.rate * (s.dmg / role.dmg) * (s.rate / role.rate) / 75, 0.15, 1);
@@ -1202,7 +1202,8 @@ function drawChevronBtn(r, dir, hot) {
 }
 SCENES.SQUAD = {
   enter() {
-    this.t = 0; this.sel = 1; this.press = null; this.wheelT = 0; uiReset();
+    this.t = 0; this.sel = 1; this.press = null; this.wheelT = 0; this.pop = 0; uiReset();
+    for (const h of SEL_HEROES) Game.loadout[h] = 0;   // governorate picking is gone: every hero uses the base loadout
     if (!SEL_HEROES.includes(Game.hero)) Game.hero = SEL_HEROES[1];
     if (Game.mode === 'coop' && (!SEL_HEROES.includes(Game.hero2) || Game.hero2 === Game.hero)) Game.hero2 = SEL_HEROES.find(h => h !== Game.hero);
     if (Net.live) { this.sel = Net.mySlot(); Net.rdy = { 1: false, 2: false }; Net.lastPick = ''; }
@@ -1210,13 +1211,12 @@ SCENES.SQUAD = {
   cur() { return this.sel === 1 ? Game.hero : Game.hero2; },
   setCur(i) { if (this.sel === 1) Game.hero = i; else Game.hero2 = i; },
   blocked(i) { if (Net.live) return i === (this.sel === 1 ? Game.hero2 : Game.hero); return Game.mode === 'coop' && this.sel === 2 && i === Game.hero; },
-  focus(k) { const i = SEL_HEROES[k]; if (this.blocked(i)) return; if (this.cur() !== i) { this.setCur(i); Snd.blip(); save(); } },
+  focus(k) { const i = SEL_HEROES[k]; if (this.blocked(i)) return; if (this.cur() !== i) { this.setCur(i); this.pop = 0.25; Snd.blip(); save(); } },
   cycle(d) {
     let k = SEL_HEROES.indexOf(this.cur());
     for (let n = 0; n < SEL_HEROES.length; n++) { k = (k + d + SEL_HEROES.length) % SEL_HEROES.length; if (!this.blocked(SEL_HEROES[k])) break; }
-    this.setCur(SEL_HEROES[k]); Snd.blip(); save();
+    this.setCur(SEL_HEROES[k]); this.pop = 0.25; Snd.blip(); save();
   },
-  region(d) { const i = this.cur(); Game.loadout[i] = (Game.loadout[i] + d + REGIONS.length) % REGIONS.length; Snd.blip(); save(); },
   confirm() {
     if (Net.live) { const sl = this.sel; Net.rdy[sl] = !Net.rdy[sl]; Net.send({ k: 'ready', slot: sl, v: Net.rdy[sl] }); Snd.ok(); return; }
     if (Game.mode === 'coop' && this.sel === 1) { this.sel = 2; if (Game.hero2 === Game.hero) Game.hero2 = SEL_HEROES.find(h => h !== Game.hero); Snd.ok(); }
@@ -1226,22 +1226,19 @@ SCENES.SQUAD = {
   tap(x, y) {
     if (inRect(SEL_START, x, y)) return this.confirm();
     if (inRect(SEL_BACK, x, y)) return this.back();
-    if (inRect(RG_L, x, y)) return this.region(-1);
-    if (inRect(RG_R, x, y)) return this.region(1);
-    if (inRect(RG_NAME, x, y)) return this.region(1);
-    for (let r = 0; r < REGIONS.length; r++) if (inRect({ x: RG_PIPS.x + r * 9 - 1, y: RG_PIPS.y - 3, w: 10, h: 14 }, x, y)) { Game.loadout[this.cur()] = r; Snd.blip(); save(); return; }
+    if (inRect(CR_L, x, y)) return this.cycle(-1);
+    if (inRect(CR_R, x, y)) return this.cycle(1);
+    for (let k = 0; k < SEL_HEROES.length; k++) if (inRect({ x: CR_PIPS.x + k * 9 - 1, y: CR_PIPS.y - 3, w: 10, h: 14 }, x, y)) return this.focus(k);
     for (let k = 0; k < SEL_HEROES.length; k++) {
       const cx = CARD_X0 + k * (CARD_W + CARD_GAP);
       if (inRect({ x: cx, y: CARD_Y - 10, w: CARD_W, h: CARD_H + 10 }, x, y)) { if (this.cur() === SEL_HEROES[k]) return this.confirm(); return this.focus(k); }
     }
   },
   update(dt) {
-    this.t += dt;
+    this.t += dt; this.pop = Math.max(0, (this.pop || 0) - dt);
     if (Net.live) { Net.syncPicks(); if (Net.host && Net.rdy[1] && Net.rdy[2]) { Net.rdy = { 1: false, 2: false }; Game.mode = 'coop'; Snd.ok(); startStage(); return; } }
     if (pressed.ArrowLeft || pressed.KeyA || padJust(0, 14)) this.cycle(-1);
     if (pressed.ArrowRight || pressed.KeyD || padJust(0, 15)) this.cycle(1);
-    if (pressed.ArrowUp || pressed.KeyW || pressed.KeyQ || padJust(0, 12) || padJust(0, 4)) this.region(-1);
-    if (pressed.ArrowDown || pressed.KeyS || pressed.KeyE || padJust(0, 13) || padJust(0, 5)) this.region(1);
     if (pressed.Enter || pressed.Space || pressed.NumpadEnter || padJust(0, 0) || padJust(0, 9)) { this.confirm(); return; }
     if (pressed.Escape || pressed.Backspace || padJust(0, 1)) { this.back(); return; }
     if (mouse.click) { mouse.click = false; const p = (touchMode && touches.size) ? [...touches.values()][0] : mouse; this.tap(p.sx != null && touchMode ? p.sx : p.x, p.sy != null && touchMode ? p.sy : p.y); }
@@ -1303,20 +1300,29 @@ SCENES.SQUAD = {
     txt('اختر البطل - SELECT HERO', W / 2, 17, { size: 14, bold: true, align: 'center', color: '#f2e3b0', maxW: 180 });
     for (let k = 0; k < SEL_HEROES.length; k++) if (this.cur() !== SEL_HEROES[k]) this.drawCard(k);
     this.drawCard(SEL_HEROES.indexOf(this.cur()));
-    // region strip
-    const reg = Game.loadout[this.cur()], S = RG_STRIP;
-    R(ctx, S.x - 1, S.y - 1, S.w + 2, S.h + 2, '#2b1f16'); R(ctx, S.x, S.y, S.w, S.h, '#d9cba6'); R(ctx, S.x + 1, S.y + 1, S.w - 2, S.h - 2, '#efe4c6'); R(ctx, S.x + 1, S.y + S.h - 3, S.w - 2, 2, '#b8a77f');
-    txt('اختر المحافظة / REGION', S.x + 8, S.y + 4, { size: 8, bold: true, color: '#2b1a0e', shadow: false, maxW: 128 });
-    for (let r = 0; r < REGIONS.length; r++) {
-      const px = RG_PIPS.x + r * 9, on = r === reg;
-      R(ctx, px, RG_PIPS.y, 8, 8, '#2b1a0e'); R(ctx, px + 1, RG_PIPS.y + 1, 6, 6, REGIONS[r].col);
-      if (on) { ctx.strokeStyle = TERRA; ctx.strokeRect(px - 1.5, RG_PIPS.y - 1.5, 11, 11); }
+    // arcade carousel strip: ◀ [7 pips] name · role · quick stats ▶
+    const cur = this.cur(), ck = SEL_HEROES.indexOf(cur), role = ROLES[cur], S = RG_STRIP, pop = this.pop > 0 ? this.pop / 0.25 : 0;
+    R(ctx, S.x - 1, S.y - 1, S.w + 2, S.h + 2, '#14100c'); R(ctx, S.x, S.y, S.w, S.h, '#7d8388'); R(ctx, S.x + 1, S.y + 1, S.w - 2, S.h - 2, '#2b2118'); R(ctx, S.x + 2, S.y + 2, S.w - 4, S.h - 4, '#efe4c6');
+    R(ctx, S.x + 1, S.y + 1, S.w - 2, 1, '#b3b9bd'); R(ctx, S.x + 2, S.y + S.h - 4, S.w - 4, 2, '#b8a77f');
+    for (const [b, d] of [[CR_L, 1], [CR_R, -1]]) {
+      const hot = !touchMode && inRect(b, mouse.x, mouse.y);
+      R(ctx, b.x, b.y, b.w, b.h, '#2a1608'); R(ctx, b.x + 1, b.y + 1, b.w - 2, b.h - 2, hot ? '#e08a4a' : '#c98750'); R(ctx, b.x + 1, b.y + 1, b.w - 2, 2, '#e4b184'); R(ctx, b.x + 1, b.y + b.h - 3, b.w - 2, 2, '#8a5a35');
+      ctx.fillStyle = '#3a1c0a'; const cx = b.x + b.w / 2, cy = b.y + b.h / 2; ctx.beginPath(); ctx.moveTo(cx - d * 4, cy); ctx.lineTo(cx + d * 3, cy - 5); ctx.lineTo(cx + d * 3, cy + 5); ctx.closePath(); ctx.fill();
     }
-    for (const [b, d, hot] of [[RG_L, 1, false], [RG_R, -1, false]]) {
-      R(ctx, b.x, b.y, b.w, b.h, '#2a1608'); R(ctx, b.x + 1, b.y + 1, b.w - 2, b.h - 2, '#c98750'); R(ctx, b.x + 1, b.y + 1, b.w - 2, 2, '#e4b184');
-      ctx.fillStyle = '#3a1c0a'; const cx = b.x + b.w / 2, cy = b.y + b.h / 2; ctx.beginPath(); ctx.moveTo(cx - d * 3, cy); ctx.lineTo(cx + d * 3, cy - 4); ctx.lineTo(cx + d * 3, cy + 4); ctx.closePath(); ctx.fill();
+    for (let k = 0; k < SEL_HEROES.length; k++) {
+      const px = CR_PIPS.x + k * 9, on = k === ck, bl = this.blocked(SEL_HEROES[k]);
+      R(ctx, px, CR_PIPS.y, 8, 8, '#2b1a0e'); R(ctx, px + 1, CR_PIPS.y + 1, 6, 6, on ? TERRA : bl ? '#3a332b' : '#8d7a58');
+      if (on) { ctx.strokeStyle = '#2b1a0e'; ctx.strokeRect(px - 1.5, CR_PIPS.y - 1.5, 11, 11); }
     }
-    txt(`${REGIONS[reg].ar} (${REGIONS[reg].en})`, RG_NAME.x + RG_NAME.w / 2, S.y + 4, { size: 9, bold: true, align: 'center', color: '#2b1a0e', shadow: false, maxW: RG_NAME.w - 4 });
+    txt(`${ck + 1}/${SEL_HEROES.length}`, 170, S.y + 5, { size: 6, bold: true, color: '#5c4a33', shadow: false });
+    txt(role.ar, 222, S.y + 0 - Math.round(pop * 2), { size: 9, bold: true, align: 'center', color: '#1f150c', shadow: false, maxW: 84 });
+    txt(role.roleEn, 222, S.y + 10, { size: 5, bold: true, align: 'center', color: '#5c4a33', shadow: false, maxW: 84 });
+    heroStats(cur, 0).forEach(([n, v, col], j) => {
+      const bx = 272 + j * 38;
+      txt(n, bx, S.y + 6, { size: 5, bold: true, color: '#3d2e1f', shadow: false });
+      R(ctx, bx + 11, S.y + 5, 22, 8, '#2b2118');
+      for (let s2 = 0; s2 < 4; s2++) R(ctx, bx + 12 + s2 * 5, S.y + 6, 4, 6, s2 < Math.round(v * 4) ? col : '#554a3c');
+    });
     // back / start
     R(ctx, SEL_BACK.x, SEL_BACK.y, SEL_BACK.w, SEL_BACK.h, '#1f1a16'); R(ctx, SEL_BACK.x + 1, SEL_BACK.y + 1, SEL_BACK.w - 2, SEL_BACK.h - 2, '#5c4a3a'); txt('◀ BACK', SEL_BACK.x + SEL_BACK.w / 2, SEL_BACK.y + 4, { size: 8, align: 'center' });
     const on = Math.floor(this.t * 2.5) % 2 === 0, lab = Net.live ? (Net.rdy[this.sel] ? 'READY ✓' : 'READY ▶') : Game.mode === 'coop' && this.sel === 1 ? 'NEXT ▶' : 'START ▶';
