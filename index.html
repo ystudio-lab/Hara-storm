@@ -1534,7 +1534,7 @@ function sideInput(pid = 1) {
 // fall inside its (row, col) cell, scaled ONCE with a uniform factor per entity (cell aspect ratio is never touched),
 // alpha-thresholded for crisp pixels and then blitted 1:1 with imageSmoothingEnabled = false.
 // heroes_2.jpg is NOT a clean 4x3 grid (8 / 6 / 6 figures per row) so its figures are addressed by explicit rects.
-const NS_FILES = { h1: 'assets/sprites/heroes_1.jpg', h2: 'assets/sprites/heroes_2.jpg', npc: 'assets/sprites/npcs.jpg', boss: 'assets/sprites/bosses.jpg', veh: 'assets/sprites/vehicles.jpg' };
+const NS_FILES = { h1: 'assets/sprites/heroes_1.jpg', h2: 'assets/sprites/heroes_2.jpg', npc: 'assets/sprites/npcs.jpg', boss: 'assets/sprites/bosses.jpg', veh: 'assets/sprites/vehicles.jpg', obs: 'assets/sprites/obstacles.jpg' };
 const NS = { img: {}, art: null, failed: false, tries: 0 };
 for (const k in NS_FILES) NS.img[k] = optImg(NS_FILES[k]);
 
@@ -1583,7 +1583,7 @@ function nsKeySheet(img) {
 }
 
 // (row, col) cell or explicit [x0, y0, x1, y1] rect -> sheet pixels
-function nsRect(K, r) { return r.length === 2 ? [r[1] * K.w / 4, r[0] * K.h / 3, (r[1] + 1) * K.w / 4, (r[0] + 1) * K.h / 3] : r; }
+function nsRect(K, r) { const R4 = K.rows || 3; return r.length === 2 ? [r[1] * K.w / 4, r[0] * K.h / R4, (r[1] + 1) * K.w / 4, (r[0] + 1) * K.h / R4] : r; }
 function nsCut(K, rect) {
   const sel = new Uint8Array(K.comps.length + 2 + 4096); let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, any = 0;
   for (const c of K.comps) {
@@ -1682,18 +1682,32 @@ const NS_DEF = {
     tuk: { k: 'veh', ref: 'drive', w: 54, f: { drive: [0, 0], duck: [0, 2] } },
     pickup: { k: 'veh', ref: 'gun', w: 76, f: { gun: [0, 1] } },
     jeep: { k: 'veh', ref: 'cheer', w: 60, f: { cheer: [0, 3] } },
-    balc: { k: 'veh', ref: 'bucket', w: 50, f: { laundry: [1, 0], bucket: [1, 1], pour: [1, 2], wave: [1, 3] } },
+    balc: { k: 'veh', ref: 'laundry', w: 60, f: { laundry: [1, 0] } },
     pigeon: { k: 'veh', ref: 'parcel', w: 30, f: { parcel: [2, 0], tea: [2, 1] } },
     courier: { k: 'veh', ref: 'run', h: 30, f: { run: [2, 2], cheer: [2, 3] } },
   },
 };
+// destructible cover, 4 states each: intact -> damaged -> breaking -> rubble.  Sized against the hero: crates / barrels 0.65x, sandbags / barricades 0.75x
+const NS_OBS = {
+  crate: { row: 0, h: Math.round(NS_HERO_H * 0.65) }, sandbag: { row: 1, h: Math.round(NS_HERO_H * 0.75) },
+  barricade: { row: 2, h: Math.round(NS_HERO_H * 0.75) }, barrel: { row: 3, h: Math.round(NS_HERO_H * 0.65) },
+};
+function nsBuildObs(K) {
+  const o = {};
+  for (const n in NS_OBS) {
+    const D = NS_OBS[n], raw = [0, 1, 2, 3].map(c => nsCut(K, nsRect(K, [D.row, c]))), k = D.h / raw[0].h;
+    o[n] = { frames: raw.map(r => nsFinish(r, k)), asp: raw[0].w / raw[0].h, h: D.h, w: Math.round(raw[0].w * k) };
+  }
+  return o;
+}
 function nsBuild() {
-  const K = {}; for (const k in NS.img) K[k] = nsKeySheet(NS.img[k]);
+  const K = {}; for (const k in NS.img) K[k] = nsKeySheet(NS.img[k]); K.obs.rows = 4;
   const A = { K, hero: NS_DEF.hero.map(s => nsEntity(K[s.k], s)), thugs: {}, bosses: {}, veh: {}, card: [], big: [], portrait: [] };
   A.soldier = nsEntity(K.npc, NS_DEF.soldier); A.hostage = nsEntity(K.npc, NS_DEF.hostage); A.sheikh = nsEntity(K.npc, NS_DEF.sheikh); A.thief = nsEntity(K.npc, NS_DEF.thief);
   for (const n in NS_DEF.thugs) A.thugs[n] = nsEntity(K[NS_DEF.thugs[n].k], NS_DEF.thugs[n]);
   for (const n in NS_DEF.bosses) A.bosses[n] = nsEntity(K[NS_DEF.bosses[n].k], NS_DEF.bosses[n]);
   for (const n in NS_DEF.veh) A.veh[n] = nsEntity(K[NS_DEF.veh[n].k], NS_DEF.veh[n]);
+  A.obs = nsBuildObs(K["obs"]);
   A.hero.forEach((E, i) => {   // UI art: standing frame at card / big size, head crop for portraits
     const st = E.raw.idle || E.raw.victory, kk = h => h / st.h;
     A.card[i] = nsFinish(st, kk(92)).c; A.big[i] = nsFinish(st, kk(62)).c;
@@ -2720,26 +2734,21 @@ function bgAlley(sx, cam) {
   for (let x = og; x < W; x += gw) ctx.drawImage(nb.ground, x + sx, GY);
   R(ctx, 0, GY, W, 1, 'rgba(60,40,28,0.28)');
 }
+function solidAlley(s) {   // 4-state destructible cover from obstacles.jpg: intact -> damaged -> breaking -> rubble
+  if (!NS_OBS[s.kind]) return false;
+  const A = nsArt(); if (!A) return true;
+  const st = coverState(s), fr = A.obs[s.kind].frames[st], now = performance.now(), o = {};
+  if (st < 3) shadowOval(s.cx, GROUND, s.w / 2 + 1, 2);
+  if (st < 3 && s.hits && now - (s.hitT || 0) < 120) o.dx = Math.round(Math.sin(now / 40));   // shudder when hit
+  if (s.kind === 'barrel' && st === 2) ctx.filter = Math.floor(now / 90) % 2 ? 'brightness(1.6) saturate(1.4)' : 'brightness(1.15)';   // fuse burning
+  nsDraw(fr, s.cx, GROUND + 1, 1, o); ctx.filter = 'none';
+  return true;
+}
 // ---- destructible cover (intact A -> broken B once enough bullets / blasts land on it; geometry never changes, only the sprite)
-function solidAlley(s) {
-  const key = COVER_KEY[s.kind]; if (!key) return false;
-  const art = alleyArt(); if (!art) return false;
-  const A = art.src[key + 'A'] || art.src.crateA, B = art.src[key + 'B'] || art.src.crateB, kk = (s.h + 2) / A.height, bot = GROUND + 1;
-  shadowOval(s.cx, GROUND, s.w / 2 + 1, 2);
-  let sp = art.fitK(s.burst ? B : A, kk);
-  if (!s.burst && s.hits && s.hits >= COVER_HP[s.kind] * 0.5) { const sh = Math.round(Math.sin(performance.now() / 40) * ((performance.now() - (s.hitT || 0)) < 120 ? 1 : 0)); drawSpr(sp, s.cx + sh, bot); return true; }   // half-damaged cover shudders when hit
-  drawSpr(sp, s.cx, bot); return true;
-}
+function coverState(s) { if (s.burst) return 3; const f = (s.hits || 0) / COVER_HP[s.kind]; return f >= 0.7 ? 2 : f >= 0.35 ? 1 : 0; }
 // ---- animated decor: swaying lantern post · alley cat · tea stall · balcony ladies
-function bucketState(t, off = 0) {
-  const T = 9.5, u = (((t + off) % T) + T) % T;
-  if (u < 4.4) return { st: 'idle', f: u / 4.4 }; if (u < 5.6) return { st: 'warn', f: (u - 4.4) / 1.2 };
-  if (u < 6.5) return { st: 'pour', f: (u - 5.6) / 0.9 }; return { st: 'puddle', f: (u - 6.5) / 3.0 };
-}
-function drawDropIcon(x, y, col) { disc(ctx, x, y + 1, 3, col); pxPoly(ctx, [[x - 2, y], [x + 2, y], [x, y - 5]], col); R(ctx, x - 1, y - 1, 1, 2, 'rgba(255,255,255,0.8)'); }
 function drawBalcony(d, art, tt) {
-  const hz = scene && scene.hazards && scene.hazards.find(h => h.kind === 'bucket' && h.px === d.x), bs = hz ? bucketState(scene.t, hz.off) : { st: 'idle', f: 0 };
-  const px = Math.round(d.x), bx = px + 5, bw = 46, W_ = d.role === 'water';
+  const px = Math.round(d.x), bx = px + 5, bw = 46;
   // wall pilaster + cornice
   R(ctx, px - 5, 36, 10, GROUND - 36, '#c4a574'); R(ctx, px - 5, 36, 2, GROUND - 36, '#dcc392'); R(ctx, px + 3, 36, 2, GROUND - 36, '#9c7f55');
   for (let y = 46; y < GROUND; y += 14) R(ctx, px - 5, y, 10, 1, '#a88a5e');
@@ -2752,16 +2761,7 @@ function drawBalcony(d, art, tt) {
   R(ctx, bx - 2, 97, bw + 4, 4, '#4a2f1b');
   // the lady herself: sprite poses (laundry · bucket · pouring · startled), railing is part of the sprite
   const NA = nsArt(); if (!NA) return;
-  const B = NA.veh.balc, o = { piv: 0 };
-  if (!W_) { nsDraw(B.laundry, px + 34, 100, 1, { rot: Math.sin(tt * 2.2 + d.x) * 0.012, sy: 1 + Math.sin(tt * 3.2 + d.x) * 0.012 }); return; }
-  const st = bs.st, fr = st === 'pour' ? B.pour : (st === 'puddle' && bs.f < 0.45) || (hz && hz._hit && st !== 'idle') ? B.wave : B.bucket;
-  if (st === 'warn') { o.dx = Math.sin(tt * 30) * 0.6; o.sy = 1 + Math.sin(tt * 18) * 0.02; }
-  else if (fr === B.bucket) o.sy = 1 + Math.sin(tt * 2.4 + d.x) * 0.012;
-  nsDraw(fr, px + 44, 100, 1, o);
-  if (st === 'warn') {   // 💧 telegraph + drips
-    const bob = Math.round(Math.sin(tt * 9) * 2), my = 92; drawDropIcon(px + 60, 40 + bob, '#6fc3e8'); txt('!', px + 60, 28 + bob, { size: 10, bold: true, align: 'center', color: '#ffd24d', shadow: false });
-    for (let k = 0; k < 3; k++) { const dy = ((tt * 70 + k * 17) % 46); R(ctx, px + 58 + (k - 1) * 2, my + 6 + dy, 1, 3, 'rgba(150,215,245,0.9)'); }
-  }
+  nsDraw(NA.veh.balc.laundry, px + 34, 100, 1, { rot: Math.sin(tt * 2.2 + d.x) * 0.012, sy: 1 + Math.sin(tt * 3.2 + d.x) * 0.012 });   // neighbour hanging washing
 }
 function drawAlleyDecor(d, art, tt) {
   const A = alleyArt(); if (!A) return false;
@@ -3237,14 +3237,13 @@ const SIDE_CFG = {};
 SIDE_CFG['1-1'] = {
   theme: null, mission: true, sub: 'استرجع مسروقات الحارة وحرر الأهالي', title: '1-1  مدخل الحارة  —  MISSION START!', bossName: 'المارشال برعي', boss: () => new SideBoss(2600),
   layout(sc, H) {
-    [260, 1650].forEach(x => H.crate(x)); [520, 1300].forEach(x => H.crate(x, 2));
     const AL = alleyArt();
-    if (AL) { [820, 1470].forEach(x => H.box('sandbag', x, Math.round(24 * AL.asp.sand), 24)); H.box('barricade', 1900, Math.round(30 * AL.asp.bar), 30); [990, 1715].forEach(x => H.box('barrel', x, Math.round(30 * AL.asp.barr), 30)); }
-    else { if (H.swd) [820, 1470].forEach(H.sandbag); [1900].forEach(H.cart); }
+    const NA = nsArt(), cov = (kind, x) => { const d = NA ? NA.obs[kind] : { w: Math.round(NS_OBS[kind].h * 1.4), h: NS_OBS[kind].h }; H.box(kind, x, d.w, d.h); };
+    [260, 1300, 1650].forEach(x => cov('crate', x)); [820, 1470].forEach(x => cov('sandbag', x)); [1180, 1900].forEach(x => cov('barricade', x)); [990, 1715].forEach(x => cov('barrel', x));
     H.ledge(590, 50, 74); H.ledge(1170, 56, 84); H.ledge(1990, 52, 80);
     if (AL) {   // alley life: swaying lantern posts, cats, tea stalls, balcony ladies (washing · pouring water)
       [150, 760, 1420, 2100].forEach(x => H.decor('lantern', x)); [300, 1945].forEach(x => H.decor('cat', x)); [430, 1215].forEach(x => H.decor('tea', x));
-      H.balc(330, 'wash'); H.balc(570, 'water', 1.6); H.balc(1010, 'wash'); H.balc(1150, 'water', 5.1); H.balc(1530, 'water', 3.3); H.balc(1800, 'wash');
+      H.balc(330, 'wash'); H.balc(1010, 'wash'); H.balc(1800, 'wash');
     }
     [700, 1830].forEach(x => H.prop('gas', x)); [1780].forEach(x => H.prop('jar', x)); [1100].forEach(x => H.prop('laundry', x));
     [470, 1050, 2120].forEach(x => H.host(x));
@@ -3324,6 +3323,49 @@ SIDE_CFG['1-5'] = {
   },
 };
 
+// ---- real-time lighting & colour grading over the WHOLE canvas ([F] cycles) -------------------------------------------
+const GRADES = [
+  { id: 'CLASSIC', ar: 'الأصلي', filter: 'brightness(1) contrast(1.05)' },
+  { id: 'GOLDEN SUNSET', ar: 'غروب القاهرة', filter: 'sepia(0.22) saturate(1.25) brightness(1.02)' },
+  { id: 'LANTERN NIGHT', ar: 'ليل الحارة', filter: 'none' },
+  { id: 'SANDSTORM', ar: 'عاصفة ترابية', filter: 'none' },
+];
+const GRADE = { i: 0, badge: 0, tmp: null, dust: null };
+function gradeGlow(x, y, r, a, c = '255,190,90') {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${c},${a})`); g.addColorStop(0.45, `rgba(${c},${a * 0.38})`); g.addColorStop(1, `rgba(${c},0)`);
+  ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+function gradeCycle() { GRADE.i = (GRADE.i + 1) % GRADES.length; GRADE.badge = 2.6; try { Snd.tone(660 + GRADE.i * 110, 0.08, 'square', 0.03, 0); } catch (e) { } }
+function applyGrade(sc, dt) {
+  const g = GRADES[GRADE.i], w = cv.width, h = cv.height, t = performance.now() / 1000;
+  if (g.filter !== 'none') {
+    if (!GRADE.tmp) { GRADE.tmp = document.createElement('canvas'); GRADE.tmp.width = w; GRADE.tmp.height = h; }
+    const tg = GRADE.tmp.getContext('2d'); tg.imageSmoothingEnabled = false; tg.clearRect(0, 0, w, h); tg.drawImage(cv, 0, 0);
+    ctx.save(); ctx.filter = g.filter; ctx.imageSmoothingEnabled = false; ctx.drawImage(GRADE.tmp, 0, 0, w, h, 0, 0, w, h); ctx.restore();
+  }
+  ctx.save(); ctx.filter = 'none';
+  if (GRADE.i === 1) {   // warm wash: amber sky -> neutral -> deep rose ground
+    const gr = ctx.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,140,50,0.20)'); gr.addColorStop(0.5, 'rgba(255,190,100,0.07)'); gr.addColorStop(1, 'rgba(150,60,40,0.16)');
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
+  } else if (GRADE.i === 2) {   // night: blue tint + additive warm pools
+    ctx.fillStyle = 'rgba(12,22,54,0.42)'; ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'lighter';
+    const cam = Math.round(sc.cam || 0);
+    for (const d of sc.decor || []) if (d.kind === 'lantern') { const sx = d.x - cam + 1; if (sx > -60 && sx < w + 60) { const fl = 0.8 + Math.sin(t * 9 + d.x) * 0.08 + Math.sin(t * 23 + d.x * 2) * 0.05; gradeGlow(sx, GROUND - 84, 54, 0.62 * fl); gradeGlow(sx, GROUND - 6, 40, 0.16 * fl, '255,160,60'); } }
+    for (const b of sc.bullets || []) { const sx = b.x - cam; if (sx > -20 && sx < w + 20) gradeGlow(sx, b.y, b.team === 0 ? 20 : 15, b.team === 0 ? 0.5 : 0.35, b.team === 0 ? '255,210,110' : '255,90,60'); }
+    for (const f of FX.list) if (f.k === 'boom') { const u = 1 - f.t / f.d; if (u > 0) gradeGlow(f.x - cam, f.y, f.r * 2.4 + 20, 0.85 * u, '255,150,50'); }
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (GRADE.i === 3) {   // sandstorm: dusty haze + drifting pixel grit
+    ctx.fillStyle = 'rgba(194,154,92,0.24)'; ctx.fillRect(0, 0, w, h);
+    if (!GRADE.dust) GRADE.dust = Array.from({ length: 90 }, () => ({ x: rnd(0, w), y: rnd(0, h), v: rnd(70, 190), s: Math.random() < 0.3 ? 2 : 1, a: rnd(0.25, 0.7), ph: rnd(0, 6) }));
+    for (const p of GRADE.dust) { p.x -= p.v * dt; p.y += Math.sin(t * 2 + p.ph) * 14 * dt + 6 * dt; if (p.x < -4) { p.x = w + 2; p.y = rnd(0, h); } if (p.y > h) p.y = 0; ctx.fillStyle = `rgba(232,205,150,${p.a})`; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.s + (p.v > 150 ? 2 : 0), p.s); }
+  }
+  ctx.restore();
+  ctx.save(); ctx.globalAlpha = GRADE.badge > 0 ? 1 : 0.7;   // HUD badge
+  const lab = '[F] ' + g.ar + ' · ' + g.id, bw = 150, bx = Math.round(w / 2 - bw / 2), by = h - 30;
+  R(ctx, bx, by, bw, 11, 'rgba(0,0,0,0.55)'); R(ctx, bx, by, bw, 1, 'rgba(255,255,255,0.25)');
+  txt(lab, w / 2, by + 1, { size: 8, align: 'center', color: GRADE.badge > 0 ? '#ffd24d' : '#e8e0c8', shadow: false }); ctx.restore();
+}
 SCENES.S11 = {
   gameplay: true, side: true,
   enter() {
@@ -3359,7 +3401,7 @@ SCENES.S11 = {
       deck: x => this.solids.push({ kind: 'deck', x: x - 48, y: GROUND - 36, w: 96, h: 6, oneWay: true, cx: x }),   // cargo-train deck: low platform
       brk: x => this.solids.push({ kind: 'brk', x: x - 22, y: GROUND - 40, w: 44, h: 40, cx: x, solid: true, hits: 0 }),   // breakable crate stack: ram it with the tuktuk boost (or shoot it)
       press: x => this.hazards.push({ kind: 'press', x, off: 0 }),
-      balc: (x, role, off = 0) => { this.decor.push({ kind: 'balc', x, role }); if (role === 'water') this.hazards.push({ kind: 'bucket', x: x + 60, px: x, off }); },   // balcony lady (wash = hangs laundry · water = dumps a bucket on whoever stands below)
+      balc: (x, role) => { this.decor.push({ kind: 'balc', x, role }); },   // balcony lady (wash = hangs laundry · water = dumps a bucket on whoever stands below)
       tuk: x => { this.tuk = new SideTuk(x); },
       butane: x => this.addProp('gas', x),
       decor: (kind, x, y = 0) => this.decor.push({ kind, x, y }),
@@ -3424,7 +3466,6 @@ SCENES.S11 = {
   },
   updateHazards(dt) {   // iron press: warning beep, then one slam that crushes whatever stands on the bed (jump it!)
     for (const hz of this.hazards) {
-      if (hz.kind === 'bucket') { this.updateBucket(hz); continue; }
       const ps = pressState(this.t, hz.off);
       if (ps.st === 'warn' && !hz._warned) { hz._warned = true; Snd.tone(520, 0.12, 'square', 0.05, 520); }
       if (ps.st === 'up') { hz._warned = false; hz._hit = false; }
@@ -3436,44 +3477,21 @@ SCENES.S11 = {
       }
     }
   },
-  bucketEnd(hz) { let e = GROUND; for (const s of this.solids) if (s.kind === 'ledge' && s.y > 110 && hz.x >= s.x - 2 && hz.x <= s.x + s.w + 2) e = Math.min(e, s.y); return e; },   // a ledge under the spout catches the water: stand beneath it to stay dry
-  updateBucket(hz) {   // balcony lady: idle -> warn (drip + marker) -> pour (hurts + soaks whoever stands in the stream) -> puddle (slows)
-    const b = bucketState(this.t, hz.off), end = hz.end = this.bucketEnd(hz), inZone = (o, w) => o.alive && Math.abs(o.x - hz.x) < w && o.y <= end + 3 && o.y >= end - 30;
-    if (b.st === 'idle') { hz._w = false; hz._hit = false; }
-    if (b.st === 'warn' && !hz._w) { hz._w = true; Snd.tone(720, 0.1, 'sine', 0.05, -260); }
-    if (b.st === 'pour' && !hz._hit) {
-      hz._hit = true; Snd.tone(300, 0.3, 'triangle', 0.05, -120);
-      FX.ring(hz.x, end - 2, 24, '#8fd3f0', 0.3); for (let i = 0; i < 10; i++) FX.add({ k: 'p', x: hz.x + rnd(-8, 8), y: end - 3, vx: rnd(-80, 80), vy: rnd(-110, -30), col: i % 2 ? '#8fd3f0' : '#d9f2ff', d: 0.5 });
-      for (const h of this.heroes) if (inZone(h, 14)) { hurtHero(h, 6, Math.sign(h.x - hz.x || 1) * 110, -90); if (h.buffs) h.buffs.slow = { m: { spd: 0.5 }, t: 2.4 }; FX.text(h.x, h.y - 50, 'مياه!', '#8fd3f0'); }
-      for (const e of this.enemies) if (inZone(e, 14)) { e.stunFor(0.7); e.slowFor(0.5, 2.4); FX.text(e.x, e.y - 40, 'مياه!', '#8fd3f0'); }
-    }
-    if (b.st === 'pour' || b.st === 'puddle') {
-      for (const h of this.heroes) if (h.buffs && inZone(h, 24) && !(h.buffs.slow && h.buffs.slow.t > 0.3)) h.buffs.slow = { m: { spd: 0.6 }, t: 0.3 };
-      for (const e of this.enemies) if (inZone(e, 24)) e.slowFor(0.6, 0.3);
-    }
-  },
-  drawBucket(hz) {
-    const b = bucketState(this.t, hz.off), end = hz.end || this.bucketEnd(hz), tt = performance.now() / 1000, bl = Math.floor(tt * 9) % 2;
-    if (b.st === 'warn') { ctx.globalAlpha = bl ? 0.95 : 0.4; ctx.strokeStyle = '#6fc3e8'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(hz.x, end + 2, 16, 3, 0, 0, Math.PI * 2); ctx.stroke(); for (let k = -12; k <= 12; k += 8) R(ctx, hz.x + k, end, 3, 1, '#6fc3e8'); ctx.globalAlpha = 1; }
-    if (b.st === 'pour' || b.st === 'puddle') { const a = b.st === 'pour' ? 0.55 * b.f + 0.1 : 0.62 * (1 - b.f) + 0.05, rx = b.st === 'pour' ? 8 + 12 * b.f : 20; ctx.fillStyle = `rgba(110,185,225,${a.toFixed(2)})`; ctx.beginPath(); ctx.ellipse(hz.x, end + 2, rx, 3.2, 0, 0, Math.PI * 2); ctx.fill(); if (b.st === 'puddle') { ctx.strokeStyle = `rgba(230,248,255,${(0.5 * (1 - b.f)).toFixed(2)})`; ctx.beginPath(); ctx.ellipse(hz.x, end + 2, 4 + ((tt * 8) % 1) * 14, 1.5 + ((tt * 8) % 1), 0, 0, Math.PI * 2); ctx.stroke(); } }
-    if (b.st === 'pour') {
-      const wd = b.f < 0.12 ? b.f / 0.12 : b.f > 0.85 ? (1 - b.f) / 0.15 : 1, top = 96, w = Math.max(1, Math.round(5 * wd)), x0 = Math.round(hz.x - w / 2);
-      R(ctx, x0, top, w, end - top, 'rgba(120,200,240,0.82)'); R(ctx, x0, top, 1, end - top, 'rgba(255,255,255,0.45)');
-      for (let y = top + ((tt * 240) % 14); y < end; y += 14) R(ctx, x0 + (w > 2 ? 1 : 0), Math.round(y), Math.max(1, w - 2), 5, 'rgba(235,250,255,0.9)');
-      for (let k = 0; k < 5; k++) { const u = ((tt * 3 + k * 0.21) % 1); R(ctx, Math.round(hz.x + (k - 2) * 5 * u), Math.round(end - u * 12 + u * u * 10), 1, 1, '#d9f2ff'); }
-    }
-  },
-  hitCover(s) {   // sheet cover: A (intact) -> B (broken) after enough hits; geometry stays, so nothing floats or falls through
+  hitCover(s, force) {   // 4 states (see coverState): damage by hits; barrels light a fuse in state 2 and explode when destroyed
     if (s.burst || !COVER_KEY[s.kind] || currentStage !== 1) return;
-    s.hits = (s.hits || 0) + 1; s.hitT = performance.now(); if (s.hits < COVER_HP[s.kind]) return;
+    if (!force) {
+      s.hits = (s.hits || 0) + 1; s.hitT = performance.now();
+      if (s.kind === 'barrel' && !s.fuse && s.hits >= COVER_HP.barrel * 0.7) { s.fuse = true; Snd.tone(900, 0.12, 'square', 0.04, -300); this.timers.push({ t: 0.9, fn: () => this.hitCover(s, true) }); }
+      if (s.hits < COVER_HP[s.kind]) return;
+    }
     s.burst = true; Snd.hit(); this.shake = Math.max(this.shake, 3); FX.ring(s.cx, s.y + s.h / 2, 22, '#d9c08c', 0.3);
     const [c1, c2] = COVER_DEBRIS[s.kind]; for (let i = 0; i < 12; i++) FX.add({ k: 'p', x: s.cx + rnd(-s.w / 2, s.w / 2), y: s.y + rnd(0, s.h), vx: rnd(-90, 90), vy: rnd(-150, -30), col: i % 2 ? c1 : c2, d: 0.7 });
+    if (s.kind === 'barrel') this.blast(s.cx, s.y + s.h / 2, 46, 60, null, false);   // oil barrels are explosive: hurts enemies AND heroes, chains into neighbours
   },
   drawHazards() {
     const VA = vehArt(), tt = this.t;
     for (const hz of this.hazards) {
       if (hz.x < this.cam - 90 || hz.x > this.cam + W + 90) continue;
-      if (hz.kind === 'bucket') { this.drawBucket(hz); continue; }
       const ps = pressState(tt, hz.off), bl = Math.floor(performance.now() / 110) % 2;
       shadowOval(hz.x, GROUND, 36, 3);
       if (ps.st === 'warn') { ctx.globalAlpha = bl ? 0.85 : 0.45; for (let i = 0, k = -PRESS_ZONE; k < PRESS_ZONE; k += 6, i++) R(ctx, hz.x + k, GROUND - 3, 6, 4, (i & 1) ? '#17110d' : '#ffd24d'); ctx.globalAlpha = 1; }   // floor marker over the crush zone
@@ -3513,7 +3531,7 @@ SCENES.S11 = {
     // horizontal
     let nx = e.x + dx;
     for (const s of this.solids) {
-      if (s.oneWay || s.gone) continue;
+      if (s.oneWay || s.gone || s.burst) continue;   // flat rubble is walkable
       if (nx + halfW > s.x && nx - halfW < s.x + s.w && e.y > s.y + 1 && e.y - hgt < s.y + s.h) { nx = dx > 0 ? s.x - halfW : s.x + s.w + halfW; bl.x = true; }
     }
     if (this.bossStarted && e.team === 0) nx = Math.max(nx, ARENA_L + 12);
@@ -3522,14 +3540,14 @@ SCENES.S11 = {
     const py = e.y; let ny = e.y + dy; e.onGround = false;
     if (ny >= GROUND) { ny = GROUND; e.vy = 0; e.onGround = true; }
     for (const s of this.solids) {
-      if (s.gone || e.x + halfW - 2 <= s.x || e.x - halfW + 2 >= s.x + s.w) continue;
+      if (s.gone || s.burst || e.x + halfW - 2 <= s.x || e.x - halfW + 2 >= s.x + s.w) continue;
       if (dy >= 0 && py <= s.y + 0.5 && ny >= s.y) { ny = s.y; e.vy = 0; e.onGround = true; bl.y = true; }
       else if (!s.oneWay && dy < 0 && py - hgt >= s.y + s.h && ny - hgt < s.y + s.h) { ny = s.y + s.h + hgt; e.vy = 0; }
     }
     e.y = ny;
     return bl;
   },
-  pointInSolid(x, y) { for (const s of this.solids) if (!s.oneWay && !s.gone && x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h) return s; return null; },
+  pointInSolid(x, y) { for (const s of this.solids) if (!s.oneWay && !s.gone && !s.burst && x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h) return s; return null; },
   blast(x, y, r, dmg, owner, fromHero) {
     for (const e of this.hostiles()) { const b = e.box(), cx = b.x + b.w / 2, cy = b.y + b.h / 2, d = dist(x, y, cx, cy); if (d <= r + b.w / 2) { const was = e.alive; e.takeDamage(dmg * (1 - 0.4 * clamp(d / r, 0, 1)), 0, x, y, true); e.knock && e.knock(Math.sign(cx - x) * 120, -120); if (owner && owner.stats) { owner.stats.dmg += dmg; if (was && !e.alive) this.onKill(e, owner); } } }
     if (!fromHero) for (const hh of this.heroes) if (hh.alive && dist(x, y, hh.x, hh.y - 14) < r) hh.takeDamage(15, 1);
@@ -3606,6 +3624,7 @@ SCENES.S11 = {
       this.bossStarted = true; this.camMin = this.camMax = ARENA_L; this.boss.activate(); this.bossUI.on = true;
     }
     if (this.bossStarted) Object.assign(this.bossUI, { hp: this.boss.hp, max: this.boss.max, phase: this.boss.phase, on: this.boss.alive });
+    this._gdt = dt; GRADE.badge = Math.max(0, GRADE.badge - dt);
     this.updateBullets(dt); this.updateLobs(dt); this.updateHostages(dt); this.updateActors(dt);
     for (const p of this.puddles) { p.t -= dt; for (const e of this.hostiles()) if (Math.abs(e.x - p.x) < 34 && e.onGround) e.slowFor(0.45, 0.3); }
     this.puddles = this.puddles.filter(p => p.t > 0);
@@ -3738,6 +3757,7 @@ SCENES.S11 = {
     this.drawProjectiles(SS);
     FX.draw();
     ctx.restore();
+    applyGrade(this, this._gdt || 0.016);   // full-canvas grade sits under the HUD so numbers stay readable
     drawSideHUD(this); drawCameoHUD(this); drawWali(this); drawCameo(this); drawGo(this);
   },
   drawProjectiles(SS) {
@@ -5042,7 +5062,7 @@ function frame(now) {
   menuInput.cool = Math.max(0, (menuInput.cool || 0) - rdt);
   if (pressed.KeyM) Snd.toggleMute();
   if (pressed.KeyB) Music.toggle();
-  if (pressed.KeyF) toggleFullscreen();
+  if (pressed.KeyF) { if (sceneName === 'S11' && !paused) gradeCycle(); else toggleFullscreen(); }   // in the alley stages F cycles the lighting grade (fullscreen: on-screen button)
   if (scene) Music.setMode(paused ? 'pause' : sceneName === 'S11' ? (scene.bossStarted && scene.boss.alive ? 'boss' : 'stage') : sceneName === 'S16' ? (scene.bossStarted && scene.boss && scene.boss.alive ? 'boss' : 'chase') : (sceneName === 'RESULT' || sceneName === 'MISSION_COMPLETE' || sceneName === 'CREDITS') ? 'result' : 'menu');
   if (pressed.KeyP && !(scene && scene.gameplay)) ps1On = !ps1On;
   if (fadeTo) { fade += rdt * 5; if (fade >= 1) { setScene(fadeTo); fadeTo = null; fade = 1; } }
