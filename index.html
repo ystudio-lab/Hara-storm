@@ -1187,9 +1187,9 @@ function hazePatch(art, x0, y0, x1, y1) {
 
 // ---- animated parallax sunset sky: 3 layers of blocky pixel clouds drifting right -> left
 const Sky = {
-  spr: null,
+  spr: null, spr2: null,
   build() {
-    this.spr = []; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    this.spr = []; this.spr2 = []; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let n = 0; n < 4; n++) {
       const w = [56, 84, 118, 150][n], h = [16, 22, 28, 32][n], [c, g] = mk(w, h), nb = 3 + n, bumps = [];
       for (let i = 0; i < nb; i++) bumps.push({ cx: w * (0.14 + 0.72 * i / (nb - 1)), r: h * (0.5 + 0.45 * rnd()) });
@@ -1203,19 +1203,23 @@ const Sky = {
         g.fillStyle = '#9c4f7a'; g.fillRect(px, h - 2, 2, 2);   // flat violet underside
       }
       this.spr.push(c);
+      // soft palette for in-game skies: pale cream/peach, no violet band, so it melts into the painted sky instead of reading as a stripe
+      const [c2, g2] = mk(w, h); g2.drawImage(c, 0, 0); g2.globalCompositeOperation = 'source-atop'; g2.fillStyle = 'rgba(255,236,205,0.55)'; g2.fillRect(0, 0, w, h);
+      this.spr2.push(c2);
     }
   },
   time() { return Settings.v.sky ? performance.now() / 1000 : 0; },   // STATIC freezes the drift
   // g: target ctx · par: camera/scroll offset · a: overall alpha · y0..y1: band the clouds live in
-  clouds(g, par, a, y0, y1, t) {
+  clouds(g, par, a, y0, y1, t, soft) {
     if (!this.spr) this.build(); if (t == null) t = this.time();
+    const SP = soft ? this.spr2 : this.spr;
     const L = [{ sp: 3.2, pf: 0.03, s: 0.62, a: 0.5, n: 4 }, { sp: 6.5, pf: 0.07, s: 0.9, a: 0.72, n: 4 }, { sp: 11, pf: 0.14, s: 1.25, a: 0.9, n: 3 }], span = W + 220, band = Math.max(10, y1 - y0 - 28);
     const sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = false;
     for (let li = 0; li < L.length; li++) {
       const l = L[li];
       for (let i = 0; i < l.n; i++) {
-        const sp = this.spr[(i + li * 2) % 4], w = Math.round(sp.width * l.s), h = Math.round(sp.height * l.s);
-        const x = (((i * span / l.n + li * 61) - t * l.sp - (par || 0) * l.pf) % span + span) % span - 110, y = y0 + ((i * 53 + li * 37) % band) + li * 4;
+        const sp = SP[(i + li * 2) % 4], w = Math.round(sp.width * l.s), h = Math.round(sp.height * l.s);
+        const x = (((i * span / l.n + li * 61) - t * l.sp - (par || 0) * l.pf) % span + span) % span - 110, y = y0 + ((i * 53 + li * 37 + i * li * 29) % band) + li * 4;
         g.globalAlpha = a * l.a; g.drawImage(sp, Math.round(x), Math.round(y), w, h);
       }
     }
@@ -1223,8 +1227,9 @@ const Sky = {
   },
 };
 // permanent warm sunset colour-grade (toggle: Settings ▸ SUNSET FILTER)
+let sunsetDone = false;
 function sunsetFilter() {
-  if (!Settings.v.sunset) return;
+  sunsetDone = true; if (!Settings.v.sunset) return;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#ff7a1a'); g.addColorStop(1, '#ff9933');
   ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.3; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);          // golden-hour tint
@@ -2071,7 +2076,7 @@ class SideHero {
   box() { if (this.inTuk && scene && scene.tuk) return scene.tuk.box(); const h = this.crouch ? 18 : 30; return { x: this.x - 7, y: this.y - h, w: 14, h }; }
   gun() { const [ax, ay] = this.aim; const gy = this.y - (this.crouch ? 10 : 19); return [this.x + ax * 10 + (ax === 0 ? this.facing * 2 : 0), gy + ay * 10]; }
   update(dt, sc) {
-    this.anim += dt; this.flash = Math.max(0, this.flash - dt); this.inv = Math.max(0, this.inv - dt); this.talk = Math.max(0, this.talk - dt);
+    this.anim += dt; this.flash = Math.max(0, this.flash - dt); this.inv = Math.max(0, this.inv - dt); this.dropT = Math.max(0, (this.dropT || 0) - dt); this.talk = Math.max(0, this.talk - dt);
     this.fireCd = Math.max(0, this.fireCd - dt); this.fireT = Math.max(0, this.fireT - dt); this.mouseT = Math.max(0, this.mouseT - dt); this.actT = Math.max(0, (this.actT || 0) - dt);
     for (const id in this.buffs) { this.buffs[id].t -= dt; if (this.buffs[id].t <= 0) delete this.buffs[id]; }
     if (this.charges < this.maxCh) { this.abCd -= dt; if (this.abCd <= 0) { this.charges++; this.abCd = this.charges < this.maxCh ? this.stat('cd') : 0; } }
@@ -2092,7 +2097,8 @@ class SideHero {
     const spd = this.stat('spd') * 1.5 * (this.crouch ? 0.35 : 1);
     this.vx = (inp.mx || 0) * spd;
     if (inp.mx) this.facing = inp.mx;
-    if (inp.jump && this.onGround) { this.vy = -340; this.onGround = false; this.crouch = false; Snd.tone(220, 0.08, 'square', 0.05, 220); }
+    if (inp.jump && inp.down && this.onGround && this.y < GROUND - 1) { this.dropT = 0.28; this.onGround = false; this.vy = 40; this.crouch = false; Snd.tone(170, 0.06, 'triangle', 0.04, -60); }   // Down + Jump: drop through a one-way ledge
+    else if (inp.jump && this.onGround) { this.vy = -340; this.onGround = false; this.crouch = false; Snd.tone(220, 0.08, 'square', 0.05, 220); }
     this.vy += GRAV * dt;
     sc.moveBody(this, this.vx * dt, this.vy * dt);
     this.x = clamp(this.x, sc.cam + 10, sc.cam + W - 10);
@@ -2314,6 +2320,28 @@ class SideEnemy {
   }
 }
 
+// ---- strafing enemy aircraft (Stage 1-1 env 2/3): crosses the screen high, rakes the ground in 3-round bursts, can be shot down (wreck falls, +score)
+class StrafePlane {
+  constructor(sc, dir) { Object.assign(this, { dir, team: 1, alive: true, hp: 70, max: 70, kind: 'plane', air: true, t: 0, deadT: 0, flash: 0, cd: 0.7, burst: 0, bcd: 0, vy: 0, onGround: false, y: 46 + rnd(0, 16), x: dir < 0 ? sc.cam + W + 50 : sc.cam - 50, vx: dir * 140 }); this.sc = sc; }
+  box() { return { x: this.x - 30, y: this.y - 13, w: 60, h: 26 }; }
+  takeDamage(a) { if (!this.alive) return; this.hp -= a; this.flash = 0.06; if (this.hp <= 0) { this.alive = false; this.deadT = 0; this.vy = 0; FX.boom(this.x, this.y, 18); Snd.boom && Snd.boom(); this.sc.score += 400; FX.text(this.x, this.y - 22, 'طيارة وقعت! +400', '#ffd24d'); } }
+  stunFor() { } slowFor() { } knock() { }
+  update(dt, sc) {
+    this.t += dt; this.flash = Math.max(0, this.flash - dt);
+    if (!this.alive) { this.deadT += dt; this.vy += 520 * dt; this.y = Math.min(GROUND - 10, this.y + this.vy * dt); this.x += this.vx * 0.45 * dt; if (this.y >= GROUND - 10 && !this.hit) { this.hit = true; FX.boom(this.x, GROUND - 10, 16); sc.shake = Math.max(sc.shake, 4); } return; }
+    this.x += this.vx * dt; this.y += Math.sin(this.t * 3) * 6 * dt;
+    const onScr = this.x > sc.cam + 24 && this.x < sc.cam + W - 24;
+    if (this.burst <= 0) { this.cd -= dt; if (this.cd <= 0 && onScr) { this.burst = 3; this.bcd = 0; this.cd = 1.5; } }
+    if (this.burst > 0) { this.bcd -= dt; if (this.bcd <= 0) { this.bcd = 0.13; this.burst--; const h = sc.nearestHero(this.x), a = Math.atan2(h.y - 16 - this.y, h.x - this.x + this.dir * 40); sc.bullets.push({ x: this.x, y: this.y + 8, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, dmg: 8, life: 2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); Snd.eshot && Snd.eshot(); } }
+    if ((this.dir < 0 && this.x < sc.cam - 70) || (this.dir > 0 && this.x > sc.cam + W + 70)) { this.alive = false; this.deadT = 9; }
+  }
+  draw() {
+    const A = nsArt(), B = A && A.bomber; if (!B) return; const x = Math.round(this.x), y = Math.round(this.y);
+    ctx.save(); ctx.translate(x, y); ctx.scale(0.55 * -this.dir, 0.55); if (this.flash > 0) ctx.filter = 'brightness(3)';
+    const nm = !this.alive ? (this.deadT < 0.6 ? 'boom' : 'wreck') : 'cruise'; nsDrawA(B[nm], 0, 0, 1, { mode: 'mid', rot: this.alive ? 0 : 0.5 }); ctx.restore(); ctx.filter = 'none';
+    if (this.alive) shadowOval(x, GROUND, 14, 2);
+  }
+}
 class SideBoss {
   constructor(x) {
     Object.assign(this, { x, y: GROUND, vx: 0, vy: 0, onGround: true, team: 1, alive: true, boss: true, hp: 1000, max: 1000, tank: true, tp: 'idle', tt: 0, tcd: 1.4, tpat: 0, ejectT: 0, hullX: null, hullT: 0, aimX: 0, facing: -1, active: false, phase: 1, bs: 'dormant', bt: 0, summonT: 3, dashT: 2, throwT: 2, stun: 0, anim: 0, flash: 0, deadT: 0, atkCd: 1, state: 'walk', st: 0, hitHero: false, r: 16 });
@@ -3103,14 +3131,29 @@ function softCloud(g, x, y, s, a) {
 function drawSkyLife(art, off, cam, t, sx) {   // everything animated in the sky is painted on a scratch layer, then clipped to the sky mask so it never touches rooftops
   const g = art.og, p = clamp((cam || 0) / ARENA_L, 0, 1); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, AL_SKYH);
   // (second drifting skyline removed: it double-exposed the painted skyline)
-  Sky.clouds(g, cam, 0.85, 4, AL_SKYH);   // pixel clouds, right -> left, three parallax layers (frozen when Sky Animation = STATIC)
+  Sky.clouds(g, cam, 0.5, 4, AL_SKYH, null, true);   // pixel clouds, right -> left, three parallax layers (frozen when Sky Animation = STATIC)
   g.fillStyle = `rgba(255,190,110,${(0.32 * p + 0.025 * Math.sin(t * 0.4)).toFixed(3)})`; g.fillRect(0, 0, W, AL_SKYH);   // sky warms toward golden hour as the stage advances
   g.globalCompositeOperation = 'lighter';
   // (sky-layer sun shafts removed: drawAlleyLight already paints them once for the whole screen)
   g.globalCompositeOperation = 'destination-in'; g.drawImage(art.mask, -off, 0); g.globalCompositeOperation = 'source-over';
   ctx.drawImage(art.ov, sx, 0);
 }
+// ---- STAGE 1-1 five-layer parallax (sky · far horizon · midground · rooftops · ground). Each strip is scaled once to its target height (nearest), mirror-tiled so the wrap is seamless, scrolled at an integer offset.
+const PLX = {
+  L: [['assets/layers/l1.png', 0, 206, 0.03], ['assets/layers/l2.png', 108, 100, 0.10], ['assets/layers/l3.png', 112, 128, 0.26], ['assets/layers/l4.png', 118, 130, 0.5], ['assets/layers/l5.png', 200, 70, 1]].map(([src, y, h, par]) => ({ im: optImg(src), y, h, par, c: null })),
+  ready() { return this.L.every(l => l.im && l.im.ok); },
+  build(l) { const w = Math.round(l.im.width * l.h / l.im.height), [c, g] = mk(w * 2, l.h); g.imageSmoothingEnabled = false; g.drawImage(l.im, 0, 0, w, l.h); g.save(); g.translate(w * 2, 0); g.scale(-1, 1); g.drawImage(l.im, 0, 0, w, l.h); g.restore(); l.c = c; l.w = w; },
+  draw(sx, cam) {
+    ctx.imageSmoothingEnabled = false;
+    for (const l of this.L) {
+      if (!l.c) this.build(l);
+      const tw = l.w * 2, o = -(Math.floor((cam || 0) * l.par) % tw);   // integer camera snapping
+      for (let x = o; x < W; x += tw) ctx.drawImage(l.c, Math.round(x + sx), l.y);
+    }
+  },
+};
 function bgAlley(sx, cam) {
+  if (PLX.ready()) { PLX.draw(sx, cam); Sky.clouds(ctx, cam, 0.5, 4, 70, null, true); drawAlleyLight(cam, performance.now() / 1000); R(ctx, 0, GY + 18, W, 1, 'rgba(60,40,28,0.2)'); return; }
   const nb = alleyBGArt(); if (!nb) return bgAlleyOld(sx, cam);
   const t = performance.now() / 1000, off = Math.round(Math.min(cam || 0, ARENA_L) * nb.f);
   ctx.drawImage(nb.scene, clamp(-off + sx, Math.min(0, W - nb.scene.width), 0), 0);   // shake can never expose a bare edge
@@ -3186,7 +3229,7 @@ const STAGE_CONFIGS = {
   5: { id: '1-5', name: 'موقف الميكروباص', theme: 'station', bg: bgSheetStage, fg: fgNone, solid: solidStation, crate: { h1: 22, h2: 32, aspect: 2.4 }, boss: 'kabir' },
 };
 function renderStageBackground(g, cam, sx = 0) {
-  const cfg = STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]; if (cfg.bg !== bgAlley) Sky.clouds(ctx, cam, 0.7, 4, 110);
+  const cfg = STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]; if (cfg.bg !== bgAlley) Sky.clouds(ctx, cam, 0.5, 4, 110, null, true);
   cfg.bg(sx, cam);
   ctx.fillStyle = 'rgba(244,239,230,' + (cfg.veil || 0.16) + ')'; ctx.fillRect(0, 0, W, H);   // cream veil: backdrop sits softer than characters, props and bullets
   ctx.fillStyle = 'rgba(244,239,230,0.07)'; ctx.fillRect(0, GY, W, H - GY);
@@ -3635,6 +3678,12 @@ SIDE_CFG['1-1'] = {
     [470, 1050, 2120].forEach(x => H.host(x));
     H.lcrate(640, 'tv'); H.lcrate(1380, 'radio'); H.lcrate(1990, 'fan');
     H.thief(940, 'gold'); H.thief(1600, 'crate'); H.thief(2130, 'gold'); H.pigeon(1000); H.pigeon(1960);
+    sc.calls = [   // Env 1 alley entrance (0-800) · Env 2 heart of the alley & rooftops (800-1500) · Env 3 forward alley (1500-2200) · Env 4 ambush (arena)
+      { x: 30, who: 'wali', text: 'الحارة دي أمانة في رقبتك يا بطل!' }, { x: 430, who: 'wali', text: 'استخبّى ورا الشوال والصناديق!' }, { x: 760, who: 'hanna', text: 'عيني عليك من فوق السطوح!' },
+      { x: 890, who: 'wali', text: 'طيارات بتضرب من فوق — اتحرك!' }, { x: 1240, who: 'wali', text: 'كمّل يا بطل، الحارة وراك!' }, { x: 1520, who: 'wali', text: 'دبابات قدّامك — جهّز المولوتوف!' },
+      { x: 1720, who: 'hanna', text: 'فاضل شوية، متقفش!' }, { x: 1960, who: 'wali', text: 'الكبير مستنيك في آخر الحارة!' }, { x: 2140, who: 'hanna', text: 'كمين قدّامك، خلّي بالك!' }];
+    sc.airRuns = [{ x: 900, dir: -1 }, { x: 1180, dir: 1 }, { x: 1800, dir: -1 }];
+    sc.hanna = { x: 1090, used: false };
     sc.waves = [   // beats: scout · scout · LOCK · scout · LOCK · scout · LOCK · scout
       [260, [['thug', 'R']]], [560, [['gunman', 'R'], ['thug', 'R', 40]]], [800, [['thug', 'R'], ['thug', 'R', 40], ['gunman', 'R', 80]], 1],
       [1100, [['thug', 'L']]], [1300, [['seksak', 'R'], ['thrower', 'R', 60], ['thug', 'L']], 1], [1580, [['gunman', 'R']]],
@@ -3766,7 +3815,7 @@ SCENES.S11 = {
     this.boss = C.boss();
     this.bossStarted = false; this.bossIntro = 0; this.clock = 60; this.clockT = 0;
     this.bossUI = { on: false, name: C.bossName, hp: 1, max: 1, phase: 1 };
-    this.wali = makeWali(); this.cameo = makeCameo();
+    this.wali = makeWali(); this.cameo = makeCameo(); this.calls = []; this.callouts = []; this.cont = null; this.airRuns = []; this.hanna = null; this.scrap = 0; this.medals = 0;
     const SS = SPR.sheet;
     const cw = SS ? SS.crate.width - 2 : 18, ch = SS ? SS.crate.height - 2 : 16, cwd = SS ? Math.round(SS.cart.width * 0.8) : 32;
     const swd = SS && SS.sandbag ? Math.round(SS.sandbag.width * 0.8) : 0, sht = SS && SS.sandbag ? SS.sandbag.height - 4 : 0;
@@ -3807,6 +3856,56 @@ SCENES.S11 = {
   firework() {
     const x = this.cam + rnd(50, W - 50), y = rnd(26, 110), c = [['#ffd24d', '#fff2b0'], ['#ff7359', '#ffb09c'], ['#6bd5ff', '#c8f0ff'], ['#9dff7a', '#d8ffc8'], ['#ff9be8', '#ffd0f4']][rndi(0, 4)];
     FX.ring(x, y, 10, c[0], 0.35); for (let i = 0; i < 34; i++) { const a = i / 34 * Math.PI * 2, v = rnd(40, 95); FX.add({ k: 'p', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, col: i % 3 ? c[0] : c[1], d: rnd(0.7, 1.2) }); } Snd.hit();
+  },
+  // ---- ARKA level-1 additions: CONTINUE countdown · Waly / Hanna callouts · Hanna bonus spot · strafing aircraft · scrap-boss parts
+  say(who, text, dur = 3.4) { if (this.callouts.some(c => c.text === text)) return; this.callouts.push({ who, text, t: 0, dur }); if (this.callouts.length > 2) this.callouts.shift(); },
+  updateContinue(dt) {
+    const c = this.cont; c.acc += dt; FX.update(dt);
+    for (const hh of this.heroes) if (!hh.alive) { hh.deadT += dt; hh.vy += GRAV * dt; this.moveBody(hh, hh.vx * dt, hh.vy * dt); hh.vx *= 0.9; }
+    if (c.acc >= 1) { c.acc -= 1; c.t--; if (c.t >= 0) Snd.tone(c.t < 3 ? 520 : 380, 0.08, 'square', 0.05, 0); }
+    if (pressed.Enter || pressed.NumpadEnter || mouse.click || padJust(0, 9) || padJust(0, 0)) {   // Enter / tap / Start: respawn with invulnerability blink
+      for (const hh of this.heroes) if (!hh.alive) { hh.alive = true; hh.hp = hh.maxHp; hh.inv = 3; hh.flash = 0; hh.vx = hh.vy = 0; hh.x = clamp(this.cam + 54, 10, WORLD_W - 10); hh.y = GROUND; hh.onGround = true; hh.deadT = 0; hh.charges = hh.maxCh; }
+      this.cont = null; Banner.set('رجعت تاني! — CONTINUE', 1.2); Snd.ok(); mouse.click = false; return;
+    }
+    if (c.t < 0) { this.cont = null; this.finished = true; Banner.set('GAME OVER', 1.6); this.timers.push({ t: 2, fn: () => endStage(this, false) }); }
+  },
+  updateArka(dt) {
+    const h = this.hero, X = h.x;
+    for (const c of this.calls) if (!c.done && X >= c.x) { c.done = true; this.say(c.who, c.text); }
+    for (const a of this.airRuns) if (!a.done && X >= a.x) { a.done = true; this.enemies.push(new StrafePlane(this, a.dir)); Banner.set('طيارة معادية — اتحرك!', 1.2); }
+    const hn = this.hanna;
+    if (hn && !hn.used && Math.abs(X - hn.x) < 30 && h.alive) {
+      hn.used = true; this.say('hanna', 'خد دي يا بطل — سلاح وذخيرة ومولوتوف!', 3.6); Snd.ok();
+      this.pickups.push({ x: hn.x - 16, y: GROUND - 30, vy: -130, type: 'H', t: 0 }); this.pickups.push({ x: hn.x + 16, y: GROUND - 30, vy: -130, type: 'BOMB', t: 0 });
+      this.medals++; this.score += 1000; FX.text(hn.x, GROUND - 74, 'ميدالية حنّة! +1000', '#ffd24d'); FX.ring(hn.x, GROUND - 20, 26, '#ffd24d', 0.5);
+    }
+    const B = this.boss;   // the scrap-built alley boss sheds parts at 75 / 50 / 25 % health
+    if (B && B.active && B.alive && B.max) { const lim = [0.75, 0.5, 0.25][this.scrap]; if (lim != null && B.hp / B.max <= lim) { this.scrap++; this.score += 500; this.shake = Math.max(this.shake, 5); Snd.hit(); FX.boom(B.x - 20 + this.scrap * 14, B.y - 50, 14); for (let i = 0; i < 12; i++) FX.add({ k: 'p', x: B.x + rnd(-40, 40), y: B.y - rnd(20, 66), vx: rnd(-110, 110), vy: rnd(-180, -40), col: i % 2 ? '#6b6b6b' : '#a0522d', d: 0.9 }); FX.text(B.x, B.y - 82, ['لوح الدرع وقع!', 'الماسورة اتكسرت!', 'العادم باظ!'][this.scrap - 1], '#ffb347'); } }
+    for (const c of this.callouts) c.t += dt; this.callouts = this.callouts.filter(c => c.t < c.dur);
+  },
+  drawHanna() {
+    const hn = this.hanna; if (!hn) return; const x = Math.round(hn.x), y = GROUND, tt = this.t;
+    shadowOval(x, y, 9, 2);
+    R(ctx, x - 6, y - 26, 12, 26, '#1d1d24'); R(ctx, x - 7, y - 20, 14, 20, '#26262f'); R(ctx, x - 4, y - 32, 8, 7, '#d9a77c'); R(ctx, x - 5, y - 34, 10, 4, '#1d1d24');
+    R(ctx, x - 9, y - 12, 7, 6, '#a86b2c'); R(ctx, x - 9, y - 13, 7, 1, '#d9a21f');
+    if (!hn.used) { const a = 0.35 + 0.25 * Math.sin(tt * 5); ctx.strokeStyle = `rgba(255,210,77,${a})`; ctx.strokeRect(x - 15.5, y - 40.5, 30, 42); txt('حنّة', x, y - 50 + Math.round(Math.sin(tt * 4)), { size: 8, align: 'center', color: '#ffd24d', bold: true }); }
+  },
+  drawArka() {
+    for (const [i, c] of this.callouts.entries()) {   // non-blocking corner cards (top-left, under the score)
+      const k = Math.min(1, c.t / 0.25, (c.dur - c.t) / 0.3), a = clamp(k, 0, 1), x = 4 - Math.round((1 - a) * 40), y = 42 + i * 28, w = 176, hh = 24, wl = c.who === 'wali', col = wl ? '#ffd24d' : '#6fd3c0';
+      ctx.save(); ctx.globalAlpha = a * 0.92; R(ctx, x, y, w, hh, 'rgba(20,14,10,0.82)'); R(ctx, x, y, w, 1, col); R(ctx, x, y + hh - 1, w, 1, col); R(ctx, x, y, 1, hh, col);
+      R(ctx, x + 2, y + 2, 20, 20, wl ? '#7a4a1e' : '#1d3b3a'); R(ctx, x + 2, y + 2, 20, 1, col); txt(wl ? 'و' : 'ح', x + 12, y + 5, { size: 13, align: 'center', color: col, bold: true });
+      txt(wl ? 'وليّ النِعَم' : 'حنّة', x + w - 3, y + 2, { size: 7, align: 'right', color: col, bold: true }); txt(c.text, x + w - 3, y + 12, { size: 8, align: 'right', color: '#f2e6c8', maxW: w - 30 }); ctx.restore();
+    }
+    const B = this.boss; if (B && B.active && B.alive) { txt('SCRAP', W / 2 - 40, 60, { size: 7, color: '#ffb347' }); for (let i = 0; i < 3; i++) R(ctx, W / 2 - 14 + i * 11, 61, 9, 6, i < 3 - this.scrap ? '#c86b2c' : '#3a2a22'); }
+    if (this.medals) txt('★ ' + this.medals, 6, 54 + this.callouts.length * 28, { size: 8, color: '#ffd24d', bold: true });
+    if (this.cont) {
+      const c = this.cont; ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
+      txt('CONTINUE?', W / 2, 78, { size: 26, align: 'center', color: '#ffd24d', bold: true });
+      txt(String(Math.max(0, c.t)), W / 2, 112, { size: 64, align: 'center', color: c.t < 4 ? '#ff6b4a' : '#ffffff', bold: true });
+      if (Math.floor(performance.now() / 380) % 2) txt('اضغط ENTER / المس الشاشة للاستمرار', W / 2, 192, { size: 10, align: 'center', color: '#f2e6c8' });
+      txt('0 = GAME OVER', W / 2, 212, { size: 8, align: 'center', color: '#a89a80' });
+    }
   },
   updateActors(dt) {
     for (const tr of this.triggers) if (!tr.done && tr.x < this.cam + W - 50) {
@@ -3929,7 +4028,7 @@ SCENES.S11 = {
     if (ny >= GROUND) { ny = GROUND; e.vy = 0; e.onGround = true; }
     for (const s of this.solids) {
       if (s.gone || s.burst || e.x + halfW - 2 <= s.x || e.x - halfW + 2 >= s.x + s.w) continue;
-      if (dy >= 0 && py <= s.y + 0.5 && ny >= s.y) { ny = s.y; e.vy = 0; e.onGround = true; bl.y = true; }
+      if (dy >= 0 && py <= s.y + 0.5 && ny >= s.y && !(s.oneWay && e.dropT > 0)) { ny = s.y; e.vy = 0; e.onGround = true; bl.y = true; }
       else if (!s.oneWay && dy < 0 && py - hgt >= s.y + s.h && ny - hgt < s.y + s.h) { ny = s.y + s.h + hgt; e.vy = 0; }
     }
     e.y = ny;
@@ -3989,7 +4088,9 @@ SCENES.S11 = {
   },
   update(dt) {
     this.t += dt; this.shake = Math.max(0, this.shake - dt * 20);
+    if (this.cont) { this.updateContinue(dt); return; }
     for (const hh of this.heroes) hh.update(dt, this);
+    this.updateArka(dt);
     if (this.tuk) this.tuk.update(dt, this);
     this.updateHazards(dt);
     const h = this.hero, alive = this.heroes.filter(x => x.alive);
@@ -4029,7 +4130,7 @@ SCENES.S11 = {
     for (const tm of this.timers) { tm.t -= dt; if (tm.t <= 0 && !tm.done) { tm.done = true; tm.fn(); } } this.timers = this.timers.filter(t => !t.done);
     FX.update(dt);
     if (!this.finished) {
-      if (!this.heroes.some(x => x.alive)) { this.finished = true; Banner.set('البطل وقع!', 1.5); this.timers.push({ t: 2, fn: () => endStage(this, false) }); }
+      if (!this.heroes.some(x => x.alive)) { this.cont = { t: 9, acc: 0 }; Snd.tone(300, 0.2, 'square', 0.06, -120); }
       else if (this.bossStarted && !this.boss.alive) {
         this.finished = true; this.onKill(this.boss, h); this.waves.length = 0; Snd.fanfare(); for (const e of this.enemies) e.stunFor(99);
         if (this.cfg && this.cfg.mission) {
@@ -4149,7 +4250,7 @@ SCENES.S11 = {
     this.drawHazards();
     for (const hs of this.hostages) this.drawHostage(hs);
     for (const pk of this.pickups) this.drawPickup(pk);
-    drawRollers(this); this.drawActors();
+    drawRollers(this); this.drawActors(); this.drawHanna();
     const ds = [...this.enemies, this.boss.active || this.boss.alive ? this.boss : null, this.tuk && !this.tuk.gone ? this.tuk : null, ...this.heroes.slice().reverse()].filter(Boolean);
     for (const e of ds) e.draw();
     if (this.boss.active && this.boss.alive) drawTelegraph(this.boss);
@@ -4157,7 +4258,7 @@ SCENES.S11 = {
     FX.draw();
     ctx.restore();
     applyGrade(this, this._gdt || 0.016);   // full-canvas grade sits under the HUD so numbers stay readable
-    drawSideHUD(this); drawCameoHUD(this); drawWali(this); drawCameo(this); drawGo(this);
+    drawSideHUD(this); drawCameoHUD(this); drawWali(this); drawCameo(this); drawGo(this); this.drawArka();
   },
   drawProjectiles(SS) {
     for (const b of this.bullets) {
@@ -4289,6 +4390,7 @@ function neoText(s, x, y, size, c1, c2, align = 'left') {   // two-tone arcade n
   ctx.save(); ctx.beginPath(); ctx.rect(0, y + size * 0.5, W, H); ctx.clip(); txt(s, x, y, { size, bold: true, align, color: c2, shadow: true }); ctx.restore();
 }
 function drawNeoHUD(sc, h) {
+  if (!sunsetDone) sunsetFilter();   // one unified warm grade over the finished world; the HUD below stays crisp
   ctx.save(); ctx.imageSmoothingEnabled = false;
   neoText(String(Math.floor(sc.score) % 1000000).padStart(6, '0'), 6, 1, 15, '#f4f6fb', '#9aa3b8');
   const bx = 6, by = 20, bw = 100, bh = 8, r = clamp(h.hp / h.maxHp, 0, 1), low = r < 0.3;   // checkered armour bar
@@ -4596,7 +4698,7 @@ function drawChaseBG(t, road, sx) {
   if (!chaseBG) buildChaseBG();
   const g = ctx.createLinearGradient(0, 0, 0, 200); g.addColorStop(0, '#5c4a78'); g.addColorStop(0.55, '#c46b43'); g.addColorStop(1, '#f4c78a'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 206);
   disc(ctx, 380, 118, 26, 'rgba(255,225,160,0.55)'); disc(ctx, 380, 118, 18, '#ffe9b0');
-  Sky.clouds(ctx, road, 0.8, 4, 120);
+  Sky.clouds(ctx, road, 0.55, 4, 120, null, true);
   const tile = (img, par, y) => { const o = -((road * par) % 960); for (let x = Math.floor(o); x < W; x += 960) ctx.drawImage(img, x + sx, y); };
   tile(chaseBG.far, 0.03, 24); tile(chaseBG.mid, 0.08, 38);
   tile(chaseBG.bridge, 0.16, 128);
@@ -5829,8 +5931,9 @@ function frame(now) {
   Net.tickMic(rdt); if (pressed.KeyV && Net.live && !Lobby.open) Net.micToggle();
   Banner.update(rdt); MBanner.update(rdt);
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none';
+  sunsetDone = false;
   if (scene) scene.draw();
-  sunsetFilter();
+  if (!sunsetDone) sunsetFilter();
   Banner.draw(); MBanner.draw();
   if (paused) Pause.draw();
   if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(fade, 0, 1)})`; ctx.fillRect(0, 0, W, H); }
