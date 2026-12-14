@@ -58,6 +58,43 @@ function toggleFullscreen() {
 // asset preloader registry: every <img> the game uses is added here
 const PRE = { list: [], add(im) { this.list.push(im); const done = () => { im.pre = true; setTimeout(() => { if (!im.complete) im.pre = false; }, 0); }; im.addEventListener('load', done); im.addEventListener('error', done); return im; } };
 
+// ---- ASSET GATE: every real file (images + audio) is fetched up front; nothing starts until ALL of them are in. A missing/failed path is reported (console + boot screen) and entry stays locked — no placeholder art, no synth stand-ins.
+const Assets = {
+  AUDIO: ['audio/16-Bit_Pursuit.mp3', 'audio/mission_start.mp3', 'audio/mission_end.mp3', 'audio/boss_borai.mp3', 'audio/loot_pickup.mp3', 'audio/hostage_free.mp3', 'audio/sheikh_cameo.mp3'],
+  raw: {}, urls: {}, state: {}, why: {}, buffers: {}, decoded: 0, prepped: false, prepErr: null, t0: performance.now(),
+  start() {
+    for (const path of this.AUDIO) {
+      this.state[path] = 'pending';
+      fetch(path).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(ab => {
+        if (!ab.byteLength) throw new Error('empty file');
+        this.raw[path] = ab; this.urls[path] = URL.createObjectURL(new Blob([ab], { type: 'audio/mpeg' })); this.state[path] = 'ok';
+      }).catch(e => { this.state[path] = 'fail'; this.why[path] = String(e && e.message || e); console.error('[ASSET MISSING] ' + path + ' — ' + this.why[path]); });
+    }
+  },
+  url(path) { return this.urls[path] || null; },
+  status() {
+    const L = PRE.list, failed = [], pending = []; let done = 0;
+    for (const im of L) { const n = (im.src || '').split('/').slice(-3).join('/').replace(/^[^?]*?([^/]+\/[^/]+\/[^/]+|[^/]+\/[^/]+|[^/]+)$/, '$1'); if (im.naturalWidth > 0) done++; else if (im.complete) failed.push(decodeURI((im.src || '').replace(location.href.replace(/[^/]*$/, ''), ''))); else pending.push(n); }
+    for (const a of this.AUDIO) { const st = this.state[a]; if (st === 'ok') done++; else if (st === 'fail') failed.push(a + ' (' + this.why[a] + ')'); else pending.push(a); }
+    if (this.prepped) done++; else if (this.prepErr) failed.push('prepare: ' + this.prepErr);
+    const total = L.length + this.AUDIO.length + 1;
+    return { total, done, failed, pending, ready: !failed.length && !pending.length && this.prepped };
+  },
+  get ready() { return this.prepped && !this.status().failed.length; },
+  prep() {   // build every derived sprite/atlas once, while the boot screen is still up (so gameplay never draws a half-built stand-in)
+    try { nsArt(); alleyArt(); alleyBGArt(); vehArt(); this.prepped = true; }
+    catch (e) { this.prepErr = String(e && e.message || e); console.error('[ASSET PREP FAILED]', e); }
+  },
+  decodeAll(ac) {   // after the first user gesture: decode every loaded file into a real AudioBuffer so the audio buttons reflect real, playable audio
+    for (const path of this.AUDIO) {
+      if (this.buffers[path] || !this.raw[path] || this._dec && this._dec[path]) continue; (this._dec = this._dec || {})[path] = 1;
+      ac.decodeAudioData(this.raw[path].slice(0)).then(buf => { this.buffers[path] = buf; this.decoded++; Voice.applyMute && Voice.applyMute(); }).catch(e => { this.state[path] = 'fail'; this.why[path] = 'decode: ' + (e && e.message || e); console.error('[ASSET DECODE FAILED] ' + path, e); });
+    }
+  },
+  get synced() { return !!(this.ready && Snd.ac && Snd.ac.state === 'running' && this.decoded >= this.AUDIO.length); },
+};
+Assets.start();
+
 // ---------------------------------------------------------------- utils
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -105,9 +142,10 @@ function shade(h, f) {
 const Snd = {
   ac: null, master: null, sfx: null, mus: null, muted: false, last: {}, noiseBuf: null,
   init() {
-    if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume().catch(() => { }); Music.start(); return; }
-    try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ac = null; return; }
-    const ac = this.ac;
+    if (!Assets.ready) return;   // audio stays locked until every real file is loaded
+    if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume().catch(() => { }); Assets.decodeAll(this.ac); Music.start(); return; }
+    try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ac = null; console.error('[AUDIO] AudioContext unavailable', e); return; }
+    const ac = this.ac; Assets.decodeAll(ac); ac.addEventListener('statechange', () => { Voice.applyMute && Voice.applyMute(); });
     this.master = ac.createGain(); this.sfx = ac.createGain(); this.mus = ac.createGain();
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
     this.sfx.gain.value = Settings.v.sfx; this.mus.gain.value = 0.42 * Settings.mus;
@@ -241,11 +279,13 @@ const Music = {
   file: null, fileOk: true, duckUntil: 0, duckLvl: 0.3,
   initFile() {
     try {
-      const a = new Audio('audio/16-Bit_Pursuit.mp3'); a.loop = true; a.preload = 'auto'; a.volume = 0.55;
-      a.addEventListener('error', () => { this.fileOk = false; }); this.file = a;
-    } catch (_) { this.fileOk = false; }
+      const u = Assets.url('audio/16-Bit_Pursuit.mp3'); if (!u) throw new Error('main theme not loaded');
+      const a = new Audio(u); a.loop = true; a.preload = 'auto'; a.volume = 0.55;
+      a.addEventListener('error', () => { this.fileOk = false; console.error('[ASSET] main theme failed to play: audio/16-Bit_Pursuit.mp3'); }); this.file = a;
+    } catch (e) { this.fileOk = false; console.error('[ASSET] ' + e.message); }
   },
   syncFile() {
+    if (!this.file && Assets.ready && this.fileOk) this.initFile();
     const a = this.file; if (!a || !this.fileOk) return false;
     const want = !!this.FILE_MODES[this.mode] && this.on && !Snd.muted;
     if (want) {
@@ -256,7 +296,7 @@ const Music = {
     } else if (!a.paused) a.pause();
     return want && !a.paused;
   },
-  init() { this.on = musicPref; this.initFile(); },
+  init() { this.on = musicPref; },   // the theme element is created once its real file has loaded (initFile runs from syncFile)
   setMode(m) { if (m !== this.mode) { this.mode = m; } },
   tick() {
     const ac = Snd.ac; if (!ac || ac.state !== 'running') return;
@@ -303,9 +343,9 @@ Music.init();
 // Voice lines — optional .mp3 files (audio/*.mp3); silently skipped if missing, blocked or muted. One clip at a time.
 const Voice = {
   FILES: {
-    start: ['audio/mission_start.mp3', 'audio/mission_start.wav'], wali: ['audio/sheikh_cameo.mp3', 'wali_al_neam.mp3'], loot: ['audio/loot_pickup.mp3'], hostage: ['audio/hostage_free.mp3'],
-    borai: ['audio/boss_borai.mp3', 'audio/boss_borai.wav'], end: ['audio/mission_end.mp3', 'audio/mission_end.wav'],
-    boss: ['abou_douma.mp3'], seksak: ['seksak.mp3'], tea: ['squad_tea.mp3'], swap: ['squad_switch.mp3'],
+    start: ['audio/mission_start.mp3'], wali: ['audio/sheikh_cameo.mp3'], loot: ['audio/loot_pickup.mp3'], hostage: ['audio/hostage_free.mp3'],
+    borai: ['audio/boss_borai.mp3'], end: ['audio/mission_end.mp3'],
+    // boss / seksak / tea / swap: no audio file is shipped for these cues — they are reported once (console) and stay silent, never replaced by a stand-in
   },
   ONCE: { start: 1, borai: 1, end: 1 },   // mission stings fire once per stage run (reset when a stage loads)
   resetOnce() { for (const k in this.ONCE) delete this.last[k]; },
@@ -314,12 +354,13 @@ const Voice = {
   el: {}, bad: {}, last: {}, src: {}, cur: null,
   load(id) {
     if (this.el[id] || this.bad[id]) return this.el[id];
-    const list = this.FILES[id]; if (!list) { this.bad[id] = true; return null; }
+    const list = this.FILES[id]; if (!list) { this.bad[id] = true; if (!this.warned) this.warned = {}; if (!this.warned[id]) { this.warned[id] = 1; console.warn('[VOICE] no audio file shipped for cue "' + id + '" — skipped'); } return null; }
     try {
       const a = new Audio(); a.preload = 'auto'; a.volume = 1; this.src[id] = 0;
       a.addEventListener('ended', () => { if (this.cur === id) Music.unduck(); });
-      a.addEventListener('error', () => { const i = (this.src[id] || 0) + 1; if (i < list.length) { this.src[id] = i; a.src = list[i]; } else this.bad[id] = true; });
-      a.src = list[0]; this.el[id] = a; return a;
+      a.addEventListener('error', () => { this.bad[id] = true; console.error('[ASSET] voice clip failed: ' + list[0]); });
+      const u = Assets.url(list[0]); if (!u) { this.bad[id] = true; console.error('[ASSET] voice clip not loaded: ' + list[0]); return null; }
+      a.src = u; a.muted = Snd.muted; this.el[id] = a; return a;
     } catch (e) { this.bad[id] = true; return null; }
   },
   preload() { for (const id in this.FILES) this.load(id); },
@@ -350,7 +391,7 @@ const PREVENT = ['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRigh
 addEventListener('keydown', e => {
   if (PREVENT.includes(e.code)) e.preventDefault();
   if (!keys[e.code]) pressed[e.code] = true;
-  keys[e.code] = true; touchMode = false; Snd.init(); Voice.preload();
+  keys[e.code] = true; touchMode = false; if (Assets.ready) { Snd.init(); Voice.preload(); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = mouse.rdown = false; });
@@ -372,7 +413,7 @@ function setDpad(x, y) {
 }
 function inBtn(b, x, y) { return dist(x, y, b.x, b.y) <= b.r + 4; }
 cv.addEventListener('pointerdown', e => {
-  Snd.init(); Voice.preload(); cv.focus();
+  if (Assets.ready) { Snd.init(); Voice.preload(); } cv.focus();
   const [x, y] = toGame(e.clientX, e.clientY);
   if (e.pointerType === 'touch' || e.pointerType === 'pen') {
     touchMode = true; e.preventDefault();
@@ -473,7 +514,7 @@ const REGIONS = [
   { id: 'nubian', ar: 'النوبة', en: 'NUBIA', col: '#bf9933', mods: { cd: 0.82, power: 1.15, dmg: 0.95 } },
 ];
 const STAGES = [
-  { id: '1-1', ar: 'مدخل الحارة', en: 'ALLEY ENTRANCE', mission: 'ALLEY ENTRANCE', boss: 'المارشال برعي', pos: [80, 206], play: 'S11', par: 180, obj: 'RESCUE THE HOSTAGES / DEFEAT THE MARSHAL' },
+  { id: '1-1', ar: 'مدخل الحارة', en: 'ALLEY ENTRANCE', mission: 'ALLEY ENTRANCE', boss: 'وحش الحارة', pos: [80, 206], play: 'S11', par: 180, obj: 'RESCUE THE HOSTAGES / DEFEAT THE MARSHAL' },
   { id: '1-2', ar: 'سوق الجمعة', en: 'FRIDAY MARKET', mission: 'SOUQ EL-GOMAA', boss: 'المعلم شاهين', pos: [147, 160], play: 'S11', par: 210, obj: 'CLEAR THE MARKET / SEARCH FOR INTEL' },
   { id: '1-3', ar: 'سطوح السيدة', en: 'SAYEDA ROOFTOPS', mission: 'SAYEDA ROOFTOPS', boss: 'الونش', pos: [210, 158], play: 'S11', par: 220, obj: 'CROSS THE ROOFTOPS / TAKE OUT THE SNIPERS' },
   { id: '1-4', ar: 'ورشة السبتية', en: 'SABTEYA WORKSHOP', mission: 'SABTEYA SCRAPYARD', boss: 'الأسطى حنكش', pos: [263, 109], play: 'S11', par: 230, obj: 'BLOW THE STASH / BREAK THE SHIELD' },
@@ -1061,7 +1102,8 @@ function overlayActive() { return SettingsUI.overlay || (scene && ((scene.wali &
 // ---------------------------------------------------------------- Scene 1 art: title_screen.png / hero_select.png (optional, 1344x756)
 function optImg(src) { const im = PRE.add(new Image()); im.opt = true; im.ok = false; im.onload = () => { im.ok = true; im.cache = null; }; im.onerror = () => { im.ok = false; }; im.src = src; return im; }
 const bootImg = optImg('boot_loading.jpg'), heroSelImg = optImg('hero_select.jpg'), tallyImg = optImg('mission_tally.jpg'), heroCut = [0, 1, 2, 3, 4, 5, 6].map(i => optImg(`assets/heroes/hero${i}.png`));
-const titleImg = optImg('title_screen.png'), mapImg = optImg('mission_map2.jpg'), missionImg = optImg('mission_complete.png');
+const titleImg = optImg('title_screen.png'), mapImg = optImg('mission_map2.jpg');
+const missionImg = { ok: false };   // no mission_complete art ships with the project: the end/credits screens use the designed backdrop (mcBackdrop), not a missing file
 // paint over a baked label with the colour sampled next to it (so live values replace the static art)
 function artPatch(art, x, y, w, h, sx, sy) {
   art._pc = art._pc || {}; const k = x + ',' + y; let c = art._pc[k];
@@ -2320,26 +2362,92 @@ class SideEnemy {
   }
 }
 
-// ---- strafing enemy aircraft (Stage 1-1 env 2/3): crosses the screen high, rakes the ground in 3-round bursts, can be shot down (wreck falls, +score)
+// ---- 1940s British-style aircraft (Stage 1-1 zones 2-3): a recon monoplane that rakes the street, and a heavier light bomber that also drops small bombs. Shoot them down for score; wrecks crash with an explosion.
 class StrafePlane {
-  constructor(sc, dir) { Object.assign(this, { dir, team: 1, alive: true, hp: 70, max: 70, kind: 'plane', air: true, t: 0, deadT: 0, flash: 0, cd: 0.7, burst: 0, bcd: 0, vy: 0, onGround: false, y: 46 + rnd(0, 16), x: dir < 0 ? sc.cam + W + 50 : sc.cam - 50, vx: dir * 140 }); this.sc = sc; }
-  box() { return { x: this.x - 30, y: this.y - 13, w: 60, h: 26 }; }
-  takeDamage(a) { if (!this.alive) return; this.hp -= a; this.flash = 0.06; if (this.hp <= 0) { this.alive = false; this.deadT = 0; this.vy = 0; FX.boom(this.x, this.y, 18); Snd.boom && Snd.boom(); this.sc.score += 400; FX.text(this.x, this.y - 22, 'طيارة وقعت! +400', '#ffd24d'); } }
+  constructor(sc, dir, bomber = false) { Object.assign(this, { dir, bomber, team: 1, alive: true, hp: bomber ? 110 : 70, max: bomber ? 110 : 70, kind: 'plane', air: true, t: 0, deadT: 0, flash: 0, cd: 0.7, burst: 0, bcd: 0, bombs: 0, bombCd: 0.4, vy: 0, onGround: false, y: (bomber ? 40 : 52) + rnd(0, 14), x: dir < 0 ? sc.cam + W + 60 : sc.cam - 60, vx: dir * (bomber ? 105 : 150) }); this.sc = sc; }
+  box() { const k = this.bomber ? 1.25 : 1; return { x: this.x - 30 * k, y: this.y - 12 * k, w: 60 * k, h: 24 * k }; }
+  takeDamage(a) { if (!this.alive) return; this.hp -= a; this.flash = 0.06; if (this.hp <= 0) { this.alive = false; this.deadT = 0; this.vy = -20; FX.boom(this.x, this.y, 18); Snd.boom && Snd.boom(); const pt = this.bomber ? 600 : 400; this.sc.score += pt; FX.text(this.x, this.y - 22, 'طيارة وقعت! +' + pt, '#ffd24d'); } }
   stunFor() { } slowFor() { } knock() { }
   update(dt, sc) {
     this.t += dt; this.flash = Math.max(0, this.flash - dt);
-    if (!this.alive) { this.deadT += dt; this.vy += 520 * dt; this.y = Math.min(GROUND - 10, this.y + this.vy * dt); this.x += this.vx * 0.45 * dt; if (this.y >= GROUND - 10 && !this.hit) { this.hit = true; FX.boom(this.x, GROUND - 10, 16); sc.shake = Math.max(sc.shake, 4); } return; }
+    if (!this.alive) { this.deadT += dt; this.vy += 520 * dt; this.y = Math.min(GROUND - 10, this.y + this.vy * dt); this.x += this.vx * 0.45 * dt; if (Math.random() < dt * 20) FX.add({ k: 'p', x: this.x, y: this.y, vx: rnd(-20, 20), vy: rnd(-40, -10), col: pick(['#333', '#ff9926', '#666']), d: 0.5 }); if (this.y >= GROUND - 10 && !this.hit) { this.hit = true; FX.boom(this.x, GROUND - 10, 20); sc.shake = Math.max(sc.shake, 5); for (const h of sc.heroes) if (h.alive && Math.abs(h.x - this.x) < 34) h.takeDamage(14, 1); } return; }
     this.x += this.vx * dt; this.y += Math.sin(this.t * 3) * 6 * dt;
     const onScr = this.x > sc.cam + 24 && this.x < sc.cam + W - 24;
-    if (this.burst <= 0) { this.cd -= dt; if (this.cd <= 0 && onScr) { this.burst = 3; this.bcd = 0; this.cd = 1.5; } }
+    if (this.burst <= 0) { this.cd -= dt; if (this.cd <= 0 && onScr) { this.burst = 3; this.bcd = 0; this.cd = 1.7; } }
     if (this.burst > 0) { this.bcd -= dt; if (this.bcd <= 0) { this.bcd = 0.13; this.burst--; const h = sc.nearestHero(this.x), a = Math.atan2(h.y - 16 - this.y, h.x - this.x + this.dir * 40); sc.bullets.push({ x: this.x, y: this.y + 8, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, dmg: 8, life: 2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); Snd.eshot && Snd.eshot(); } }
+    if (this.bomber && onScr) { this.bombCd -= dt; if (this.bombCd <= 0) { this.bombCd = 0.55; sc.enemyLobs.push({ x: this.x, y: this.y + 12, vx: this.vx * 0.8, vy: 10, t: 0, kind: 'grenade' }); Snd.tone && Snd.tone(420, 0.12, 'triangle', 0.04, -240); } }
     if ((this.dir < 0 && this.x < sc.cam - 70) || (this.dir > 0 && this.x > sc.cam + W + 70)) { this.alive = false; this.deadT = 9; }
   }
   draw() {
-    const A = nsArt(), B = A && A.bomber; if (!B) return; const x = Math.round(this.x), y = Math.round(this.y);
-    ctx.save(); ctx.translate(x, y); ctx.scale(0.55 * -this.dir, 0.55); if (this.flash > 0) ctx.filter = 'brightness(3)';
-    const nm = !this.alive ? (this.deadT < 0.6 ? 'boom' : 'wreck') : 'cruise'; nsDrawA(B[nm], 0, 0, 1, { mode: 'mid', rot: this.alive ? 0 : 0.5 }); ctx.restore(); ctx.filter = 'none';
-    if (this.alive) shadowOval(x, GROUND, 14, 2);
+    const x = Math.round(this.x), y = Math.round(this.y), k = this.bomber ? 1.25 : 1, f = -this.dir, tt = this.t;   // nose points the way it flies
+    if (this.alive) shadowOval(x, GROUND, 14 * k, 2);
+    ctx.save(); ctx.translate(x, y); ctx.scale(f * k, k); if (!this.alive) ctx.rotate(Math.min(0.9, this.deadT * 1.2) * f * -1 * 0.8);
+    if (this.flash > 0) ctx.filter = 'brightness(3)';
+    const bd = this.bomber ? '#4b5232' : '#6b7a45', bd2 = this.bomber ? '#363c24' : '#53603a', dark = !this.alive;
+    R(ctx, -26, -2, 50, 8, dark ? '#2a2a26' : bd); R(ctx, -26, 4, 50, 2, bd2); R(ctx, -30, -5, 6, 4, bd2); R(ctx, -33, -9, 4, 8, bd);   // fuselage + tail fin
+    R(ctx, -34, -2, 10, 2, bd2); R(ctx, 24, -1, 5, 6, '#3a3a36');   // tailplane, engine cowling
+    R(ctx, -8, -10, 22, 3, dark ? '#2a2a26' : '#7e8a52'); R(ctx, -8, -7, 22, 1, bd2); R(ctx, -4, -8, 2, 6, '#2a2a26'); R(ctx, 8, -8, 2, 6, '#2a2a26');   // high wing + struts
+    R(ctx, 2, -6, 10, 4, '#9fc6d8'); R(ctx, 2, -6, 10, 1, '#cfe6ef');   // canopy
+    ctx.fillStyle = '#c7bfa8'; ctx.fillRect(-18, 0, 1, 1); if (!dark) { disc(ctx, 14, 1, 3, '#1b4a8a'); disc(ctx, 14, 1, 2, '#f2f2f2'); disc(ctx, 14, 1, 1, '#c0392b'); }   // RAF-style roundel
+    R(ctx, 8, 6, 2, 5, '#2a2a26'); disc(ctx, 9, 12, 2.5, '#1a1a1a');   // fixed undercarriage
+    if (this.bomber) { R(ctx, -14, 7, 4, 3, '#222'); R(ctx, -6, 7, 4, 3, '#222'); }   // bomb racks
+    if (this.alive) { const b = Math.floor(tt * 40) % 2; R(ctx, 29, b ? -5 : -1, 1, b ? 10 : 2, 'rgba(230,230,220,0.7)'); }   // spinning prop blur
+    ctx.restore(); ctx.filter = 'none';
+  }
+}
+// ---- 1940s armoured vehicles that roll in between infantry waves: scout car (MG), troop truck (unloads soldiers), tank (cannon). Destructible HP, explosions, burning wrecks.
+const VEH_KINDS = { scout: { hp: 120, w: 46, h: 20, spd: 70, stop: 0.64, pts: 500 }, truck: { hp: 180, w: 58, h: 27, spd: 60, stop: 0.72, pts: 600 }, tank: { hp: 320, w: 66, h: 32, spd: 42, stop: 0.74, pts: 900 } };
+class WarVehicle {
+  constructor(sc, kind) { const D = VEH_KINDS[kind]; Object.assign(this, { kind, D, team: 1, alive: true, hp: D.hp, max: D.hp, t: 0, deadT: 0, flash: 0, x: sc.cam + W + D.w, y: GROUND, vx: 0, onGround: true, state: 'drive', st: 0, cd: 1.3, burst: 0, bcd: 0, unload: 0, vh: true, boomT: 0 }); this.sc = sc; }
+  box() { return { x: this.x - this.D.w / 2, y: this.y - this.D.h, w: this.D.w, h: this.D.h }; }
+  takeDamage(a, team, sx, sy, blast) { if (!this.alive) return; this.hp -= a * (this.kind === 'tank' && !blast ? 0.8 : 1); this.flash = 0.06; if (this.hp <= 0) this.die(); }
+  die() {
+    this.alive = false; this.deadT = 0; const sc = this.sc; sc.score += this.D.pts; sc.shake = Math.max(sc.shake, 7); Snd.boom && Snd.boom();
+    FX.boom(this.x, this.y - 14, 26); FX.boom(this.x - 16, this.y - 8, 16); FX.boom(this.x + 16, this.y - 20, 16); FX.text(this.x, this.y - 44, 'اتفجّرت! +' + this.D.pts, '#ffd24d');
+    for (let i = 0; i < 18; i++) FX.add({ k: 'p', x: this.x + rnd(-24, 24), y: this.y - rnd(4, 24), vx: rnd(-130, 130), vy: rnd(-200, -40), col: pick(['#5a5a50', '#3a3a34', '#ff9926', '#8a8f94']), d: 0.9 });
+    for (const h of sc.heroes) if (h.alive && Math.abs(h.x - this.x) < 44 && h.y > this.y - 30) h.takeDamage(16, 1);
+    if (this.kind === 'truck' && this.unload < 3) for (let i = this.unload; i < 3; i++) sc.spawnAt('thug', this.x + (i - 1) * 14, GROUND - 24);
+  }
+  stunFor() { } slowFor() { } knock() { }
+  update(dt, sc) {
+    this.t += dt; this.flash = Math.max(0, this.flash - dt);
+    if (!this.alive) { this.deadT += dt; if (this.deadT < 1.4 && Math.random() < dt * 10) FX.boom(this.x + rnd(-22, 22), this.y - rnd(6, 24), 9); if (Math.random() < dt * 16) FX.add({ k: 'p', x: this.x + rnd(-18, 18), y: this.y - 20, vx: rnd(-10, 10), vy: rnd(-60, -25), col: pick(['#222', '#444', '#ff7a1a']), d: 0.7 }); return; }
+    const h = sc.nearestHero(this.x), stopX = sc.cam + W * this.D.stop; this.st += dt;
+    if (this.hp < this.max * 0.45 && Math.random() < dt * 8) FX.add({ k: 'p', x: this.x + rnd(-14, 14), y: this.y - this.D.h, vx: rnd(-8, 8), vy: rnd(-50, -20), col: '#333', d: 0.8 });
+    if (this.state === 'drive') { this.vx = -this.D.spd; this.x += this.vx * dt; if (this.x <= stopX) { this.state = 'hold'; this.vx = 0; this.st = 0; } }
+    else if (this.state === 'leave') { this.vx = this.D.spd * 1.3; this.x += this.vx * dt; if (this.x > sc.cam + W + 80) { this.alive = false; this.deadT = 9; } }
+    else {
+      this.x = Math.min(this.x, sc.cam + W - this.D.w / 2 - 6);
+      if (this.kind === 'truck') { if (this.unload < 3 && this.st > 0.5 + this.unload * 0.55) { this.unload++; sc.spawnAt('thug', this.x - 30 - this.unload * 6, GROUND - 6); FX.text(this.x - 20, this.y - 34, 'نزّلوا الجنود!', '#ff8059'); } else if (this.unload >= 3 && this.st > 2.6) { this.state = 'leave'; } }
+      else if (this.kind === 'scout') { this.cd -= dt; if (this.cd <= 0) { this.cd = 1.8; this.burst = 4; this.bcd = 0; } if (this.burst > 0) { this.bcd -= dt; if (this.bcd <= 0) { this.bcd = 0.11; this.burst--; const a = Math.atan2(h.y - 18 - (this.y - 17), h.x - (this.x - 22)); sc.bullets.push({ x: this.x - 22, y: this.y - 17, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, dmg: 7, life: 2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); Snd.eshot && Snd.eshot(); } } }
+      else if (this.kind === 'tank') { this.cd -= dt; if (this.cd <= 0) { this.cd = 3.0; const gx = this.x - 40, gy = this.y - 24, tt = 0.9; sc.enemyLobs.push({ x: gx, y: gy, vx: (h.x - gx) / tt, vy: -(0.5 * GRAV * tt) + (GROUND - 6 - gy) / tt, t: 0, kind: 'rocket' }); FX.spark(gx, gy, '#ffe9a0'); FX.ring(gx, gy, 14, '#ffb347', 0.2); sc.shake = Math.max(sc.shake, 3); Snd.gun && Snd.gun('shotgun'); this.recoil = 0.2; } this.recoil = Math.max(0, (this.recoil || 0) - dt); }
+    }
+  }
+  draw() {
+    const x = Math.round(this.x), y = Math.round(this.y), tt = this.t, mv = this.state !== 'hold' && this.alive, dead = !this.alive;
+    shadowOval(x, y, this.D.w / 2 + 2, 3);
+    ctx.save(); ctx.translate(x, y); if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (dead) ctx.filter = 'brightness(0.45) saturate(0.4)';
+    const ol = dead ? '#2a2a26' : '#4b5232', ol2 = dead ? '#1d1d1a' : '#363c24', ol3 = dead ? '#33332e' : '#6b7a45', bob = mv ? Math.round(Math.sin(tt * 18)) * 1 : 0;
+    const wheel = (wx, r) => { disc(ctx, wx, -r + bob * 0, r, '#151515'); disc(ctx, wx, -r, r * 0.55, '#6e6a5c'); const a = (mv ? tt * 14 : 0) + wx; ctx.fillStyle = '#2a2a26'; ctx.fillRect(Math.round(wx + Math.cos(a) * r * 0.4) - 0.5, Math.round(-r + Math.sin(a) * r * 0.4) - 0.5, 1.5, 1.5); };
+    if (this.kind === 'scout') {   // low armoured scout car, front (left) sloped, MG on a ring mount
+      pxPoly(ctx, [[-23, -7], [-23, -12], [-14, -18], [20, -18], [23, -10], [23, -7]], ol); R(ctx, -14, -18, 34, 2, ol3); R(ctx, -22, -11, 40, 1, ol2); R(ctx, -8, -17, 14, 4, '#10130b'); R(ctx, -7, -16, 12, 2, '#27302b');   // hull + vision slit
+      R(ctx, -22, -22, 8, 2, '#3a3a36'); R(ctx, -30, -21, 12, 2, '#222'); R(ctx, -19, -21, 3, 5, '#222'); R(ctx, 4, -21, 9, 3, ol3);   // MG on mount, rear stowage
+      wheel(-14, 6); wheel(14, 6); R(ctx, -18, -8, 8, 1, '#6e6a5c');
+    } else if (this.kind === 'truck') {   // Bedford-style troop truck: cab left, canvas tarp bed
+      R(ctx, -29, -12, 18, 8, ol); pxPoly(ctx, [[-29, -12], [-27, -24], [-14, -24], [-12, -12]], ol); R(ctx, -26, -22, 9, 6, dead ? '#1d1d1a' : '#9fb6c0'); R(ctx, -29, -8, 2, 3, '#f2d95a');   // cab, windscreen, headlamp
+      R(ctx, -11, -9, 40, 4, ol2); pxPoly(ctx, [[-10, -9], [-10, -22], [-4, -27], [22, -27], [28, -20], [28, -9]], dead ? '#3a362c' : '#8c7f58'); R(ctx, -4, -27, 26, 2, dead ? '#2a2822' : '#a89b72');   // canvas tarp
+      for (let i = 0; i < 4; i++) R(ctx, -6 + i * 8, -26, 1, 17, dead ? '#26241d' : '#6e6544');
+      wheel(-20, 7); wheel(8, 7); wheel(22, 7);
+      if (!dead && this.state === 'hold' && this.unload < 3) { R(ctx, 28, -12, 3, 3, '#3a3a36'); }
+    } else {   // Matilda-style infantry tank: low hull, tracks, round turret + 2-pdr barrel pointing left
+      R(ctx, -33, -8, 66, 8, '#151515'); for (let i = 0; i < 9; i++) { const o = (mv ? Math.floor(tt * 12) : 0) % 2; R(ctx, -32 + i * 7 + o, -9, 2, 2, '#3a3a36'); } for (let i = 0; i < 5; i++) disc(ctx, -26 + i * 13, -5, 4, '#2a2a26');
+      pxPoly(ctx, [[-33, -9], [-28, -19], [26, -19], [33, -9]], ol); R(ctx, -26, -19, 50, 2, ol3); R(ctx, -30, -12, 6, 1, ol2); R(ctx, 16, -17, 10, 5, ol2);
+      pxPoly(ctx, [[-14, -19], [-11, -28], [11, -28], [15, -19]], ol); R(ctx, -9, -28, 18, 2, ol3); R(ctx, -3, -33, 7, 5, ol3); R(ctx, -2, -32, 5, 2, '#10130b');   // turret + cupola
+      const rc = Math.round((this.recoil || 0) * 20); R(ctx, -44 + rc, -25, 32, 3, '#2a2a26'); R(ctx, -46 + rc, -26, 4, 5, '#1d1d1a');
+      R(ctx, -6, -23, 6, 2, '#c7bfa8'); disc(ctx, 24, -14, 2.2, dead ? '#1d1d1a' : '#c9b25a');   // number plate, tow hook
+    }
+    ctx.restore(); ctx.filter = 'none';
+    if (this.alive && this.hp < this.max) { const w = 22, fr = clamp(this.hp / this.max, 0, 1); R(ctx, x - w / 2, y - this.D.h - 12, w, 3, '#1a1410'); R(ctx, x - w / 2 + 1, y - this.D.h - 11, Math.round((w - 2) * fr), 1, fr > 0.5 ? '#6fd36f' : '#e0a030'); }
   }
 }
 class SideBoss {
@@ -3386,6 +3494,89 @@ function nsBoss(b, key, pick, a) {
 }
 
 // ---- 1-2  المعلم شاهين : swings a giant brass chandelier, rolls wooden barrels
+// ---- «وحش الحارة» (Alley Beast): scrap-built armoured war machine — sandbag/steel front plate with a cannon, a rack of fuel barrels, a watchtower with soldiers, and an engine core.
+// Parts break progressively (tower -> barrels -> plate -> bare core); the core only takes full damage once every part is gone.
+class AlleyBeast extends BossBase {
+  constructor(x) {
+    super({ x, hp: 1300, nameAr: 'وحش الحارة', bw: 56, bh: 60, mgT: 1.8, canT: 3.4, ramT: 8 });
+    this.parts = { tower: { hp: 220, max: 220, f: 0 }, barrels: { hp: 200, max: 200, f: 0 }, plate: { hp: 320, max: 320, f: 0 }, core: { hp: 560, max: 560, f: 0 } }; this.noStun = true; this.dir = -1; this.rec = 0; this.hitRam = false; this.sync();
+  }
+  sync() { const P = this.parts; this.hp = P.tower.hp + P.barrels.hp + P.plate.hp + P.core.hp; }
+  box() { return { x: this.x - 56, y: this.y - 60, w: 112, h: 60 }; }
+  activate() { this.active = true; this.bs = 'brawl'; Voice.play('boss'); Banner.set('BOSS: وحش الحارة', 2.2); }
+  settle() { }
+  filter(a) { return a; }
+  intact() { const P = this.parts; return (P.tower.hp > 0) + (P.barrels.hp > 0) + (P.plate.hp > 0); }
+  hitPart(n, a) {
+    const P = this.parts[n]; if (P.hp <= 0) return false; P.hp = Math.max(0, P.hp - a); P.f = 0.08;
+    if (P.hp <= 0) this.breakPart(n); return true;
+  }
+  breakPart(n) {
+    const sc = this._sc || scene, X = this.x, Y = this.y, M = { tower: [-4, -100, 'برج المراقبة وقع!'], barrels: [38, -48, 'براميل الوقود ولّعت!'], plate: [-56, -28, 'درع الخردة اتحطّم!'] }[n]; if (!M) return;
+    sc.shake = Math.max(sc.shake, 7); sc.score += 700; Snd.boom && Snd.boom(); FX.boom(X + M[0], Y + M[1], n === 'barrels' ? 30 : 22); FX.text(X + M[0], Y + M[1] - 18, M[2], '#ffb347'); Snd.hit();
+    for (let i = 0; i < 16; i++) FX.add({ k: 'p', x: X + M[0] + rnd(-14, 14), y: Y + M[1] + rnd(-10, 10), vx: rnd(-130, 130), vy: rnd(-200, -40), col: pick(['#6b4a2a', '#5a5a50', '#b5372a', '#b99a68']), d: 1 });
+    if (n === 'barrels') for (const h of sc.heroes) if (h.alive && Math.abs(h.x - (X + 38)) < 76) { hurtHero(h, 22, Math.sign(h.x - X - 38 || 1) * 260, -150); }   // fuel blast
+    if (n === 'tower') { for (let i = 0; i < 2; i++) sc.spawnAt('thug', X - 8 + i * 16, GROUND - 70); }   // the soldiers jump down
+    if (n === 'plate') { this.bs = 'ramwarn'; this.bt = 0; this.ramT = 2; }
+  }
+  takeDamage(a, team, sx, sy, blast) {
+    if (!this.active || !this.alive || team === this.team) return; const P = this.parts;
+    if (blast) { for (const n of ['tower', 'barrels', 'plate']) this.hitPart(n, a * 0.6); this.hitPart('core', a * (this.intact() ? 0.2 : 0.8)); }
+    else {
+      let n = 'core'; if (sy != null) { if (sy < this.y - 62 && P.tower.hp > 0) n = 'tower'; else if (sx > this.x + 14 && P.barrels.hp > 0) n = 'barrels'; else if (sx < this.x - 14 && P.plate.hp > 0) n = 'plate'; }
+      if (n === 'core') a *= this.intact() ? 0.35 : 1; this.hitPart(n, a);
+    }
+    this.flash = 0.04; this.sync(); if (this.parts.core.hp <= 0) { this.hp = 0; this.alive = false; this.deadT = 0; const sc = this._sc || scene; sc.shake = 10; for (let i = 0; i < 6; i++) FX.boom(this.x + rnd(-44, 44), this.y - rnd(8, 60), 22); }
+  }
+  onPhase(p, sc) { Banner.set(p === 2 ? 'الوحش اتعصّب!' : 'الوحش بيولّع — آخر فرصة!', 1.4); this.mgT = 0.6; this.canT = 1.2; }
+  update(dt, sc) {
+    for (const k in this.parts) this.parts[k].f = Math.max(0, this.parts[k].f - dt); this.rec = Math.max(0, this.rec - dt);
+    if (!this.pre(dt, sc)) { if (!this.alive && Math.random() < dt * 14) FX.boom(this.x + rnd(-50, 50), this.y - rnd(6, 66), 14); return; }
+    this.facing = -1; const h = sc.nearestHero(this.x), P = this.parts, f = this.phase; this.mgT -= dt; this.canT -= dt; this.ramT -= dt; this.moving = false;
+    if (this.bs === 'ramwarn') { if (this.bt > 0.95) { this.bs = 'ramgo'; this.bt = 0; this.hitRam = false; Snd.boom && Snd.boom(); } }
+    else if (this.bs === 'ramgo') {
+      this.x -= 175 * dt; this.moving = true; sc.shake = Math.max(sc.shake, 2); if (Math.random() < 0.5) FX.add({ k: 'p', x: this.x + 50, y: GROUND - 2, vx: rnd(10, 60), vy: rnd(-40, -10), col: '#b9a982', d: 0.4 });
+      for (const hh of sc.heroes) if (hh.alive && !this.hitRam && rectsOverlap(this.box(), hh.box())) { this.hitRam = true; hurtHero(hh, 24, -300, -150); }
+      if (this.x < ARENA_L + 90 || this.bt > 1.5) { this.bs = 'ramback'; this.bt = 0; }
+    } else if (this.bs === 'ramback') { this.x += 80 * dt; this.moving = true; if (this.x >= WORLD_W - 140) { this.x = WORLD_W - 140; this.bs = 'brawl'; this.bt = 0; this.ramT = P.plate.hp > 0 ? 9 : 4.5; } }
+    else {
+      if (P.tower.hp > 0 && this.mgT <= 0) { this.mgT = 2.2 - f * 0.3; this.mgN = 4; this.mgC = 0; }
+      if (this.mgN > 0) { this.mgC -= dt; if (this.mgC <= 0) { this.mgC = 0.14; this.mgN--; const gx = this.x - 4, gy = this.y - 108, a = Math.atan2(h.y - 18 - gy, h.x - gx) + rnd(-0.06, 0.06); sc.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, dmg: 8, life: 2.2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); Snd.eshot && Snd.eshot(); } }
+      if (P.plate.hp > 0 && this.canT <= 0) { this.canT = 3.6 - f * 0.5; const gx = this.x - 84, gy = this.y - 28, tt = 0.95; sc.enemyLobs.push({ x: gx, y: gy, vx: (h.x - gx) / tt, vy: -(0.5 * GRAV * tt) + (GROUND - 6 - gy) / tt, t: 0, kind: 'rocket' }); FX.spark(gx, gy, '#ffe9a0'); FX.ring(gx, gy, 18, '#ffb347', 0.2); sc.shake = Math.max(sc.shake, 4); Snd.gun && Snd.gun('shotgun'); this.rec = 0.25; }
+      if (this.ramT <= 0 && (P.plate.hp <= 0 || f >= 3)) { this.bs = 'ramwarn'; this.bt = 0; }
+      else if (this.ramT <= 0) this.ramT = 3;
+    }
+    this.x = clamp(this.x, ARENA_L + 80, WORLD_W - 70);
+  }
+  draw() {
+    const x = Math.round(this.x), y = Math.round(this.y), P = this.parts, t = this.anim, dead = !this.alive, a = this.fade();
+    shadowOval(x, y, 62, 4);
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y + (dead ? Math.min(6, this.deadT * 6) : 0));
+    const fl = n => P[n].f > 0 || (this.flash > 0 && n === 'core');
+    const wheelA = this.moving ? t * 12 : 0;
+    for (const wx of [-44, -22, 0, 22, 44]) { disc(ctx, wx, -9, 9, '#141414'); disc(ctx, wx, -9, 5, '#6b5a3a'); disc(ctx, wx, -9, 2, '#2a2a26'); ctx.fillStyle = '#c7bfa8'; ctx.fillRect(Math.round(wx + Math.cos(wheelA + wx) * 3), Math.round(-9 + Math.sin(wheelA + wx) * 3), 1, 1); }
+    R(ctx, -52, -12, 104, 3, '#2a2a26');
+    if (fl('core')) ctx.filter = 'brightness(3)'; R(ctx, -50, -38, 100, 26, dead ? '#2a2a26' : '#5a5a50'); R(ctx, -50, -38, 100, 2, '#8a8f94'); R(ctx, -48, -34, 30, 10, '#7a4a2a'); R(ctx, -14, -32, 36, 14, '#6d6d62'); R(ctx, 26, -34, 22, 18, '#4a4a42'); for (let i = 0; i < 9; i++) R(ctx, -46 + i * 11, -29, 1, 1, '#b8b8a8');   // patched hull + rivets
+    R(ctx, -8, -28, 18, 6, '#1d1d1a'); R(ctx, -6, -27, 14, 3, '#3a2010'); if (!dead && (this.phase >= 2 || this.bs === 'ramgo')) { R(ctx, -6, -27, 14, 3, Math.floor(t * 9) % 2 ? '#ff7a1a' : '#ffb347'); }   // furnace grille glows when angry
+    R(ctx, 36, -46, 6, 14, '#3a3a36'); if (Math.random() < 0.3 && !dead) FX.add({ k: 'p', x: x + 39, y: y - 48, vx: rnd(-6, 6), vy: rnd(-40, -20), col: '#444', d: 0.7 }); ctx.filter = 'none';   // exhaust stack
+    // front plate: steel sheet + sandbags + cannon (left)
+    if (P.plate.hp > 0) { if (fl('plate')) ctx.filter = 'brightness(3)'; pxPoly(ctx, [[-52, -8], [-66, -10], [-62, -46], [-48, -44]], '#8a8f94'); R(ctx, -64, -30, 14, 2, '#6d7075'); for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) { R(ctx, -76 + c * 12 + (r % 2) * 5, -8 - r * 8, 12, 8, '#b99a68'); R(ctx, -76 + c * 12 + (r % 2) * 5, -8 - r * 8, 12, 1, '#d9c392'); R(ctx, -76 + c * 12 + (r % 2) * 5, -1 - r * 8, 12, 1, '#7a6440'); } const rc = Math.round(this.rec * 24); R(ctx, -92 + rc, -33, 32, 5, '#2a2a26'); R(ctx, -96 + rc, -35, 6, 9, '#1d1d1a'); R(ctx, -66, -36, 8, 12, '#4a4f55'); ctx.filter = 'none'; }
+    else { R(ctx, -58, -12, 8, 4, '#5a5a50'); R(ctx, -66, -6, 10, 5, '#b99a68'); R(ctx, -62, -16, 3, 6, '#6d7075'); }
+    // fuel-barrel rack (right, on the hull)
+    if (P.barrels.hp > 0) { if (fl('barrels')) ctx.filter = 'brightness(3)'; for (let i = 0; i < 3; i++) { const bx = 20 + i * 11; R(ctx, bx, -58, 10, 20, '#b5372a'); R(ctx, bx, -58, 10, 2, '#d9503a'); R(ctx, bx, -52, 10, 1, '#7a1f16'); R(ctx, bx, -45, 10, 1, '#7a1f16'); R(ctx, bx + 1, -38, 8, 1, '#3a0f0a'); } R(ctx, 18, -39, 36, 2, '#8a8f94'); ctx.filter = 'none'; }
+    else { R(ctx, 22, -42, 30, 4, '#2a1c16'); if (!dead && Math.random() < 0.3) FX.add({ k: 'p', x: x + 36, y: y - 44, vx: rnd(-8, 8), vy: rnd(-50, -20), col: pick(['#ff7a1a', '#333']), d: 0.6 }); }
+    // watchtower with soldiers
+    if (P.tower.hp > 0) {
+      if (fl('tower')) ctx.filter = 'brightness(3)'; R(ctx, -16, -100, 3, 64, '#6b4a2a'); R(ctx, 10, -100, 3, 64, '#6b4a2a'); for (let i = 0; i < 3; i++) { pxPoly(ctx, [[-16, -38 - i * 20], [-13, -38 - i * 20], [13, -58 - i * 20], [10, -58 - i * 20]], '#8c6133'); }
+      R(ctx, -20, -102, 38, 4, '#7a4a2a'); R(ctx, -20, -110, 38, 8, '#b99a68'); R(ctx, -20, -110, 38, 1, '#d9c392'); R(ctx, -18, -126, 2, 16, '#6b4a2a'); R(ctx, 14, -126, 2, 16, '#6b4a2a'); R(ctx, -20, -128, 38, 3, '#8c6133');   // platform, sandbag parapet, canopy
+      for (const sx of [-9, 7]) { R(ctx, sx, -122, 6, 9, '#6b7a45'); R(ctx, sx + 1, -126, 4, 4, '#d9a77c'); R(ctx, sx, -128, 6, 3, '#53603a'); }   // two soldiers
+      R(ctx, -14, -115, 8, 2, '#222'); ctx.filter = 'none';
+    } else { R(ctx, -16, -52, 3, 14, '#6b4a2a'); R(ctx, 10, -48, 3, 10, '#6b4a2a'); R(ctx, -14, -44, 10, 3, '#8c6133'); }
+    if (dead) { ctx.globalAlpha = a * 0.5; R(ctx, -50, -38, 100, 26, '#000'); }
+    ctx.restore(); ctx.globalAlpha = 1;
+    if (!dead && this.active) { const bar = (n, bx, by) => { const p = P[n]; if (p.hp > 0) { R(ctx, x + bx - 10, y + by, 20, 3, '#1a1410'); R(ctx, x + bx - 9, y + by + 1, Math.round(18 * p.hp / p.max), 1, '#e0a030'); } }; bar('tower', -4, -138); bar('barrels', 38, -66); bar('plate', -70, -54); }
+  }
+}
 class Shahin extends BossBase {
   constructor(x) { super({ x, hp: 1500, nameAr: 'المعلم شاهين', bw: 15, bh: 60, barrelT: 3, slamT: 6 }); }
   onPhase(p, sc) { Banner.set(p === 2 ? 'شاهين اتعصّب!' : 'شاهين هيولّعها!', 1.3); this.barrelT = 1; if (p === 2) for (let i = 0, n = Math.max(0, Math.min(2, 3 - sc.enemies.filter(e => e.alive).length)); i < n; i++) sc.spawn('thug', sc.cam + W + 16 + i * 30); }
@@ -3667,7 +3858,7 @@ function drawTelegraph(b) {   // readable wind-up: red floor strip + alert mark 
 }
 const SIDE_CFG = {};
 SIDE_CFG['1-1'] = {
-  theme: null, mission: true, sub: 'استرجع مسروقات الحارة وحرر الأهالي', title: '1-1  مدخل الحارة  —  MISSION START!', bossName: 'المارشال برعي', boss: () => new SideBoss(2600),
+  theme: null, mission: true, sub: 'استرجع مسروقات الحارة وحرر الأهالي', title: '1-1  مدخل الحارة  —  MISSION START!', bossName: 'وحش الحارة', boss: () => new AlleyBeast(2600),
   layout(sc, H) {
     const AL = alleyArt();
     const NA = nsArt(), cov = (kind, x) => { const d = NA ? NA.obs[kind] : { w: Math.round(NS_OBS[kind].h * 1.4), h: NS_OBS[kind].h }; H.box(kind, x, d.w, d.h); };
@@ -3682,12 +3873,12 @@ SIDE_CFG['1-1'] = {
       { x: 30, who: 'wali', text: 'الحارة دي أمانة في رقبتك يا بطل!' }, { x: 430, who: 'wali', text: 'استخبّى ورا الشوال والصناديق!' }, { x: 760, who: 'hanna', text: 'عيني عليك من فوق السطوح!' },
       { x: 890, who: 'wali', text: 'طيارات بتضرب من فوق — اتحرك!' }, { x: 1240, who: 'wali', text: 'كمّل يا بطل، الحارة وراك!' }, { x: 1520, who: 'wali', text: 'دبابات قدّامك — جهّز المولوتوف!' },
       { x: 1720, who: 'hanna', text: 'فاضل شوية، متقفش!' }, { x: 1960, who: 'wali', text: 'الكبير مستنيك في آخر الحارة!' }, { x: 2140, who: 'hanna', text: 'كمين قدّامك، خلّي بالك!' }];
-    sc.airRuns = [{ x: 900, dir: -1 }, { x: 1180, dir: 1 }, { x: 1800, dir: -1 }];
+    sc.airRuns = [{ x: 880, dir: -1 }, { x: 1040, dir: -1, bomber: true }, { x: 1230, dir: 1 }, { x: 1530, dir: -1, bomber: true }, { x: 1760, dir: 1 }, { x: 1900, dir: -1, bomber: true }];
     sc.hanna = { x: 1090, used: false };
-    sc.waves = [   // beats: scout · scout · LOCK · scout · LOCK · scout · LOCK · scout
-      [260, [['thug', 'R']]], [560, [['gunman', 'R'], ['thug', 'R', 40]]], [800, [['thug', 'R'], ['thug', 'R', 40], ['gunman', 'R', 80]], 1],
-      [1100, [['thug', 'L']]], [1300, [['seksak', 'R'], ['thrower', 'R', 60], ['thug', 'L']], 1], [1580, [['gunman', 'R']]],
-      [1780, [['thug', 'R'], ['thug', 'R', 30], ['seksak', 'R', 60], ['thrower', 'R', 90]], 1], [2040, [['gunman', 'R']]],
+    sc.waves = [   // infantry waves with armoured vehicles rolling in between them
+      [260, [['thug', 'R']]], [420, [['scout', 'R'], ['thug', 'R', 40]]], [560, [['gunman', 'R'], ['thug', 'R', 40]]], [800, [['thug', 'R'], ['thug', 'R', 40], ['gunman', 'R', 80]], 1],
+      [1000, [['truck', 'R'], ['thug', 'L']]], [1180, [['thug', 'L'], ['gunman', 'R']]], [1300, [['scout', 'R'], ['seksak', 'R', 60], ['thrower', 'R', 60], ['thug', 'L']], 1],
+      [1580, [['tank', 'R'], ['gunman', 'R']]], [1780, [['tank', 'R'], ['thug', 'R', 30], ['seksak', 'R', 60], ['thrower', 'R', 90]], 1], [2040, [['scout', 'R'], ['gunman', 'R']]],
     ];
   },
 };
@@ -3872,15 +4063,13 @@ SCENES.S11 = {
   updateArka(dt) {
     const h = this.hero, X = h.x;
     for (const c of this.calls) if (!c.done && X >= c.x) { c.done = true; this.say(c.who, c.text); }
-    for (const a of this.airRuns) if (!a.done && X >= a.x) { a.done = true; this.enemies.push(new StrafePlane(this, a.dir)); Banner.set('طيارة معادية — اتحرك!', 1.2); }
+    for (const a of this.airRuns) if (!a.done && X >= a.x) { a.done = true; this.enemies.push(new StrafePlane(this, a.dir, !!a.bomber)); Banner.set('طيارة معادية — اتحرك!', 1.2); }
     const hn = this.hanna;
     if (hn && !hn.used && Math.abs(X - hn.x) < 30 && h.alive) {
       hn.used = true; this.say('hanna', 'خد دي يا بطل — سلاح وذخيرة ومولوتوف!', 3.6); Snd.ok();
       this.pickups.push({ x: hn.x - 16, y: GROUND - 30, vy: -130, type: 'H', t: 0 }); this.pickups.push({ x: hn.x + 16, y: GROUND - 30, vy: -130, type: 'BOMB', t: 0 });
       this.medals++; this.score += 1000; FX.text(hn.x, GROUND - 74, 'ميدالية حنّة! +1000', '#ffd24d'); FX.ring(hn.x, GROUND - 20, 26, '#ffd24d', 0.5);
     }
-    const B = this.boss;   // the scrap-built alley boss sheds parts at 75 / 50 / 25 % health
-    if (B && B.active && B.alive && B.max) { const lim = [0.75, 0.5, 0.25][this.scrap]; if (lim != null && B.hp / B.max <= lim) { this.scrap++; this.score += 500; this.shake = Math.max(this.shake, 5); Snd.hit(); FX.boom(B.x - 20 + this.scrap * 14, B.y - 50, 14); for (let i = 0; i < 12; i++) FX.add({ k: 'p', x: B.x + rnd(-40, 40), y: B.y - rnd(20, 66), vx: rnd(-110, 110), vy: rnd(-180, -40), col: i % 2 ? '#6b6b6b' : '#a0522d', d: 0.9 }); FX.text(B.x, B.y - 82, ['لوح الدرع وقع!', 'الماسورة اتكسرت!', 'العادم باظ!'][this.scrap - 1], '#ffb347'); } }
     for (const c of this.callouts) c.t += dt; this.callouts = this.callouts.filter(c => c.t < c.dur);
   },
   drawHanna() {
@@ -3897,7 +4086,7 @@ SCENES.S11 = {
       R(ctx, x + 2, y + 2, 20, 20, wl ? '#7a4a1e' : '#1d3b3a'); R(ctx, x + 2, y + 2, 20, 1, col); txt(wl ? 'و' : 'ح', x + 12, y + 5, { size: 13, align: 'center', color: col, bold: true });
       txt(wl ? 'وليّ النِعَم' : 'حنّة', x + w - 3, y + 2, { size: 7, align: 'right', color: col, bold: true }); txt(c.text, x + w - 3, y + 12, { size: 8, align: 'right', color: '#f2e6c8', maxW: w - 30 }); ctx.restore();
     }
-    const B = this.boss; if (B && B.active && B.alive) { txt('SCRAP', W / 2 - 40, 60, { size: 7, color: '#ffb347' }); for (let i = 0; i < 3; i++) R(ctx, W / 2 - 14 + i * 11, 61, 9, 6, i < 3 - this.scrap ? '#c86b2c' : '#3a2a22'); }
+    const B = this.boss; if (B && B.parts && B.active && B.alive) { const L = [['tower', 'برج'], ['barrels', 'وقود'], ['plate', 'درع'], ['core', 'قلب']]; L.forEach(([n, lb], i) => { const live = B.parts[n].hp > 0; R(ctx, W / 2 - 62 + i * 32, 92, 28, 5, live ? '#c86b2c' : '#3a2a22'); txt(lb, W / 2 - 48 + i * 32, 98, { size: 6, align: 'center', color: live ? '#ffb347' : '#5a4a3a' }); }); }
     if (this.medals) txt('★ ' + this.medals, 6, 54 + this.callouts.length * 28, { size: 8, color: '#ffd24d', bold: true });
     if (this.cont) {
       const c = this.cont; ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
@@ -4108,7 +4297,8 @@ SCENES.S11 = {
     this.spawnCd -= dt; this.goT = Math.max(0, this.goT - dt);
     if (this.spawnQ.length && this.spawnCd <= 0 && this.enemies.filter(e => e.alive).length < MAX_ACTIVE) {
       const [k, side, off = 0, lvl = 0] = this.spawnQ.shift(); this.spawnCd = 0.8;
-      if (side === 'A') this.spawnAt(k, off, GROUND - lvl); else this.spawn(k, side === 'R' ? this.cam + W + 20 + Math.min(off, 40) : this.cam - 20 - Math.min(off, 40));
+      if (VEH_KINDS[k]) { this.enemies.push(new WarVehicle(this, k)); Banner.set(k === 'tank' ? 'دبابة قدّامك!' : k === 'truck' ? 'عربية جنود!' : 'عربية مدرّعة!', 1.1); Snd.boom && Snd.boom(); }
+      else if (side === 'A') this.spawnAt(k, off, GROUND - lvl); else this.spawn(k, side === 'R' ? this.cam + W + 20 + Math.min(off, 40) : this.cam - 20 - Math.min(off, 40));
     }
     if (this.lock) { this.lock.t += dt; if (!this.spawnQ.length && !this.enemies.some(e => e.alive) || this.lock.t > 45) { this.lock = null; this.clock = 60; this.clockT = 0; if (!this.bossStarted) { this.camMax = WORLD_W - W; this.goT = 2.6; Snd.ok && Snd.ok(); } } }
     for (const e of this.enemies) e.update(dt, this);
@@ -5196,7 +5386,7 @@ SCENES.MISSION_COMPLETE = {
       { lab: 'HOSTAGES RESCUED (الرهائن):', mid: r.hostages ? `${resc} / ${r.hostages}` : '—', mul: 'x2,000', pts: resc * 2000 },
       { lab: 'VEHICLE BONUS (التوكتوك):', mid: r.vehicle == null ? 'N/A' : r.vehicle ? 'INTACT' : 'LOST', mul: '', pts: r.vehicle ? 5000 : 0 },
       { lab: 'TIME BONUS (الوقت):', mid: fmtT(remain), mul: '', pts: remain * 100 },
-      { lab: 'BOSSKILL BONUS (المارشال برعي):', mid: r.victory ? 'DEFEATED' : '—', mul: '', pts: r.victory ? 15000 : 0 },
+      { lab: 'BOSSKILL BONUS (' + ((STAGES.find(q => q.id === Game.stageId) || {}).boss || 'المارشال برعي') + '):', mid: r.victory ? 'DEFEATED' : '—', mul: '', pts: r.victory ? 15000 : 0 },
     ];
     const total = rows.reduce((a, q) => a + q.pts, 0), allSaved = !r.hostages || resc >= r.hostages;
     r.tally = rows; r.total = total; r.rank = total >= 38000 && allSaved ? 'S' : total >= 28000 ? 'A' : total >= 18000 ? 'B' : 'C';
@@ -5792,18 +5982,20 @@ function drawMicButton() {
 
 // ---------------------------------------------------------------- preloader (progress bar, then TAP/PRESS TO START)
 SCENES.PRELOAD = {
-  enter() { this.t = 0; this.shown = 0; this.ready = false; this.fail = 0; },
-  stats() { const L = PRE.list, tot = L.length || 1, done = L.filter(i => i.pre || i.complete).length; return { tot, done, fail: L.filter(i => (i.pre || i.complete) && i.naturalWidth === 0 && !i.fb && !i.opt).length }; },
+  enter() { this.t = 0; this.shown = 0; this.ready = false; this.S = Assets.status(); this.warnT = 0; },
   update(dt) {
-    this.t += dt; const st = this.stats(); this.fail = st.fail;
-    this.shown += (st.done / st.tot - this.shown) * Math.min(1, dt * 7);
-    if (!this.ready && ((st.done >= st.tot && this.shown > 0.985 && this.t > 0.5) || this.t > 8)) { this.ready = true; this.shown = 1; }
+    this.t += dt; let S = Assets.status();
+    if (!Assets.prepped && !Assets.prepErr && !S.failed.length && !S.pending.length) { Assets.prep(); S = Assets.status(); }
+    this.S = S; this.shown += (S.done / S.total - this.shown) * Math.min(1, dt * 7);
+    if (S.failed.length && !this.logged) { this.logged = true; console.error('[PRELOAD] entry locked — missing/failed assets:\n  ' + S.failed.join('\n  ')); }
+    if (!S.failed.length && !S.pending.length && Assets.prepped && this.shown > 0.985) { this.ready = true; this.shown = 1; } else this.ready = false;   // no timeout: only a clean 100% unlocks entry
+    if (this.t > 15 && S.pending.length && !this.warned) { this.warned = true; console.warn('[PRELOAD] still waiting for:\n  ' + S.pending.join('\n  ')); }
     if (this.ready && (mouse.click || Object.keys(pressed).length)) {
       mouse.click = false; Snd.init(); Voice.preload(); Snd.ok();
       if (touchMode && FS_OK) toggleFullscreen();
       setScene('TITLE');
       try { const q = new URLSearchParams(location.search).get('room'); if (q) Lobby.joinFromUrl(q); } catch (_) { }
-    }
+    } else if (S.failed.length && (mouse.click || pressed.Enter || pressed.Space)) { mouse.click = false; location.reload(); }
   },
   draw() {
     const art = fitImage(bootImg), p0 = clamp(this.shown, 0, 1);
@@ -5814,9 +6006,9 @@ SCENES.PRELOAD = {
       R(ctx, x, y, w, h, '#14100c');
       for (let k = 0; k <= on && k < n; k++) { const lit = k < on ? 1 : (p0 * n - on); if (lit <= 0) continue; ctx.globalAlpha = lit; const bx = Math.round(x + 1 + k * sw), bw = Math.max(1, Math.round(sw - 1.4)); R(ctx, bx, y + 2, bw, h - 4, k > n * 0.8 ? '#ffd864' : '#f2a92e'); R(ctx, bx, y + 2, bw, 3, 'rgba(255,240,170,0.7)'); ctx.globalAlpha = 1; }
       artPatch(art, 176, 240, 128, 15, 172, 247);
-      const lab = this.ready ? (Math.floor(this.t * 2) % 2 ? (touchMode ? 'TAP TO START  ▶' : 'PRESS ANY KEY  ▶') : ' ') : `LOADING ASSETS...  ${Math.round(p0 * 100)}%`;
-      txt(lab, W / 2, 242, { size: 9, bold: true, align: 'center', color: '#ffd44d', maxW: 124 });
-      if (this.fail) txt(`${this.fail} file(s) missing — fallback art`, W / 2, 259, { size: 6, align: 'center', color: '#ffb39a' });
+      const S = this.S, lab = S.failed.length ? 'ASSET ERROR — TAP / ENTER TO RELOAD' : this.ready ? (Math.floor(this.t * 2) % 2 ? (touchMode ? 'TAP TO START  ▶' : 'PRESS ANY KEY  ▶') : ' ') : `LOADING ASSETS  ${S.done}/${S.total}  ${Math.round(p0 * 100)}%`;
+      txt(lab, W / 2, 242, { size: S.failed.length ? 6 : 8, bold: true, align: 'center', color: S.failed.length ? '#ff8f7a' : '#ffd44d', maxW: S.failed.length ? 150 : 124 });
+      if (S.failed.length) { R(ctx, 60, 70, 360, 16 + Math.min(6, S.failed.length) * 11, 'rgba(20,6,4,0.9)'); txt(`${S.failed.length} asset(s) missing or failed:`, 66, 73, { size: 7, bold: true, color: '#ff8f7a' }); S.failed.slice(0, 6).forEach((f, i) => txt(f, 66, 84 + i * 11, { size: 6, color: '#ffd0c4', maxW: 348 })); }
       return;
     }
     R(ctx, 0, 0, W, H, '#1a120d');
@@ -5829,9 +6021,8 @@ SCENES.PRELOAD = {
     R(ctx, x - 2, y - 2, w + 4, h + 4, '#5C4033'); R(ctx, x, y, w, h, '#0e0a07');
     R(ctx, x + 1, y + 1, Math.max(0, Math.floor((w - 2) * p)), h - 2, '#C46B43'); R(ctx, x + 1, y + 1, Math.max(0, Math.floor((w - 2) * p)), 3, 'rgba(255,255,255,0.25)');
     for (let i = 1; i < 20; i++) R(ctx, x + i * (w / 20), y + 1, 1, h - 2, 'rgba(14,10,7,0.55)');
-    const st = this.stats();
-    txt(this.ready ? (Math.floor(this.t * 2) % 2 ? (touchMode ? 'المس الشاشة للبدء ▶' : 'اضغط أي زرار للبدء ▶') : ' ') : `جاري التحميل…  ${Math.round(p * 100)}%  (${Math.min(st.done, st.tot)}/${st.tot})`, W / 2, 186, { size: 10, align: 'center', bold: true, color: this.ready ? '#F4EFE6' : '#bfa680' });
-    if (this.fail) txt(`تعذر تحميل ${this.fail} ملف — هيتم استخدام الرسم الإجرائي`, W / 2, 206, { size: 8, align: 'center', color: '#d98a6a' });
+    const S = this.S; txt(S.failed.length ? 'تعذر تحميل ملفات — اضغط Enter لإعادة التحميل' : this.ready ? (Math.floor(this.t * 2) % 2 ? (touchMode ? 'المس الشاشة للبدء ▶' : 'اضغط أي زرار للبدء ▶') : ' ') : `جاري التحميل…  ${S.done}/${S.total}  ${Math.round(p * 100)}%`, W / 2, 180, { size: 9, align: 'center', color: S.failed.length ? '#ff8f7a' : '#ffd44d' });
+    S.failed.slice(0, 6).forEach((f, i) => txt(f, W / 2, 198 + i * 9, { size: 6, align: 'center', color: '#ffb39a', maxW: 440 }));
     txt('YOUSRY STUDIO', W / 2, 242, { size: 8, align: 'center', color: '#6B705C' });
   },
 };
@@ -5848,6 +6039,7 @@ const Pause = {
 };
 
 // ---------------------------------------------------------------- mute / unmute HUD button (all screens)
+function lockBadge(b) { if (Assets.synced) return; ctx.save(); ctx.globalAlpha = 0.9; R(ctx, b.x - 3, b.y + 1, 7, 5, '#14100c'); R(ctx, b.x - 2, b.y + 2, 5, 3, '#ffd24d'); R(ctx, b.x - 2, b.y - 3, 1, 5, '#ffd24d'); R(ctx, b.x + 2, b.y - 3, 1, 5, '#ffd24d'); R(ctx, b.x - 2, b.y - 4, 5, 1, '#ffd24d'); ctx.restore(); }   // padlock: audio still locked (no gesture yet / buffers not decoded)
 function drawMusicButton() {
   const b = BTN.music, on = Music.on && !Snd.muted, hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2, c = on ? '#ffe680' : '#bfbfbf';
   if (uiIconBtn(b, 'music', on, hover)) { if (!Music.on) { ctx.strokeStyle = '#ff6650'; ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + 6); ctx.lineTo(b.x + 6, b.y - 6); ctx.stroke(); } return; }
@@ -5856,7 +6048,8 @@ function drawMusicButton() {
   R(ctx, b.x + 1, b.y - 5, 1, 9, c); disc(ctx, b.x - 1, b.y + 3, 2.2, c); R(ctx, b.x + 1, b.y - 5, 4, 2, c);
   if (!Music.on) { ctx.strokeStyle = '#ff6650'; ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + 6); ctx.lineTo(b.x + 6, b.y - 6); ctx.stroke(); }
 }
-function drawMuteButton() {
+function drawMuteButton() { drawMuteButton0(); lockBadge(BTN.music); lockBadge(BTN.mute); }
+function drawMuteButton0() {
   drawMusicButton(); drawMicButton(); drawFullButton();
   const b = BTN.mute, hover = !touchMode && dist(mouse.x, mouse.y, b.x, b.y) <= b.r + 2;
   if (uiIconBtn(b, 'audio', !Snd.muted, hover)) { if (Snd.muted) { ctx.strokeStyle = '#ff6650'; ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + 6); ctx.lineTo(b.x + 6, b.y - 6); ctx.stroke(); } return; }
@@ -5947,7 +6140,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.HS = { PIN, pinSpr, Settings, SettingsUI, Sky, uiCache, openSettings, nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
+window.HS = { PRE, Assets, PIN, pinSpr, Settings, SettingsUI, Sky, uiCache, openSettings, nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
 })();
 </script>
 </body>
