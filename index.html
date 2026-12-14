@@ -918,40 +918,59 @@ function explosion(sc, x, y, r, dmg, team, owner, opts = {}) {
 function activeOf(sc, pid) { return sc.members.find(m => m.ctrl === pid) || null; }
 
 // ---------------------------------------------------------------- "يا وليّ النِعَم!" Sheikh cameo (side-scroll stage): charge -> cut-in -> screen clear
-const CAMEO_TIME = 1.8, CAMEO_COL = '#C46B43', CAMEO_OLIVE = '#6B705C';
-const cameoImg = optImg('sheikh_cameo.png');
-function makeCameo() { return { charge: 0, used: false, active: false, t: 0, auto: false }; }
+const CAMEO_TIME = 2.7, CAMEO_COL = '#C46B43', CAMEO_OLIVE = '#6B705C';
+const WALY_HIT = 0.95;      // seconds after the call when the ground slam lands
+const WALY_R = 150;         // shockwave radius (game px, measured along the ground from Waly) — also the telegraphed ring
+const WALY_BUFF = 8;        // seconds of power buff on every hero caught in (radius x 1.3)
+const cameoImg = optImg('sheikh_cameo.png');   // kept in the asset gate; the full-screen cut-in that used it is gone
+function makeCameo() { return { charge: 0, used: false, active: false, t: 0, auto: false, x: 0, f: 1, hit: false }; }
 function cameoAdd(sc, n) { const c = sc.cameo; if (c && !c.used && !c.active) c.charge = Math.min(100, c.charge + n); }
 function cameoTrigger(sc, auto) {
   const c = sc.cameo; if (!c || c.used || c.active || sc.finished) return false;
   if (!auto && c.charge < 100) { Snd.hit(); return false; }
-  c.used = true; c.active = true; c.t = 0; c.auto = !!auto; c.charge = 100; Game.waliUsed = true;
-  Snd.shockwave(); Voice.play('wali'); return true;
+  const h = sc.hero, hf = h.facing || 1;
+  c.used = true; c.active = true; c.t = 0; c.hit = false; c.auto = !!auto; c.charge = 100; Game.waliUsed = true;
+  c.f = hf; c.x = clamp(h.x + hf * 46, sc.cam + 30, sc.cam + W - 30);   // steps in just ahead of the hero, facing the same way
+  Voice.play('wali'); return true;
 }
 function cameoOnScreen(sc) { return sc.enemies.filter(e => e.alive && e.x > sc.cam - 20 && e.x < sc.cam + W + 20); }
 function cameoTick(sc, rdt) {
   const c = sc.cameo;
-  if (c.active) { c.t += rdt; if (c.t >= CAMEO_TIME) { c.active = false; cameoImpact(sc); } return; }
+  if (c.active) {
+    c.t += rdt;
+    if (!c.hit && c.t >= WALY_HIT) { c.hit = true; cameoImpact(sc); }
+    if (c.t >= CAMEO_TIME) c.active = false;
+    return;
+  }
   if (c.used || sc.finished) return;
   if (pressed.KeyC || vpad.cameo) cameoTrigger(sc, false);
   const hs = sc.heroes.filter(h => h.alive); if (!hs.length) return;
   const ratio = hs.reduce((a, h) => a + h.hp, 0) / sc.heroes.reduce((a, h) => a + h.maxHp, 0);
   if (ratio <= 0.25 && cameoOnScreen(sc).length >= 3) cameoTrigger(sc, true);          // clutch rescue
 }
+// ground slam: everything within WALY_R of him is knocked down / defeated, projectiles in range vanish, heroes in range are healed and powered up
 function cameoImpact(sc) {
-  const dir = sc.hero.x;
-  if (sc.actors) { const hf = sc.hero.facing || 1; sc.actors.push({ k: 'sheikh', x: clamp(dir - hf * 34, sc.cam + 26, sc.cam + W - 26), y: GROUND, f: hf, t: 0 }); FX.ring(dir - hf * 34, GROUND - 24, 30, '#bfe8ff', 0.5); }
+  const c = sc.cameo, cx = c.x;
   for (const e of cameoOnScreen(sc)) {
-    if (e.boss) continue;
-    e.takeDamage(9999, 0, e.x, e.y); sc.onKill(e, sc.hero); sc.score += 400;             // +500 total with onKill's 100
-    e.vy = -330; e.vx = (e.x < dir ? -1 : 1) * 250; e.kx = 0; e.spin = (e.x < dir ? -1 : 1);
-    FX.text(e.x, e.y - 44, '+500', '#ffd24d'); FX.boom(e.x, e.y - 12, 14);
+    const d = Math.abs(e.x - cx); if (e.air || d > WALY_R + (e.boss ? 40 : 0)) continue;
+    const side = e.x < cx ? -1 : 1;
+    if (e.boss) { e.takeDamage(e.max * 0.25, 0, e.x, e.y); e.stunFor(3, true); FX.text(e.x, e.y - 80, '-25%', '#ff8059'); continue; }
+    if (e.vh) { e.takeDamage(e.max * 0.5, 0, e.x, e.y, true); FX.boom(e.x, e.y - 14, 18); FX.text(e.x, e.y - 44, '-50%', '#ff8059'); continue; }   // armour only takes half
+    e.takeDamage(9999, 0, e.x, e.y); sc.onKill(e, sc.hero); sc.score += 400;
+    e.vy = -300; e.vx = side * 230; e.kx = 0; e.spin = side;
+    FX.text(e.x, e.y - 44, '+500', '#ffd24d'); FX.boom(e.x, e.y - 12, 12);
   }
-  sc.bullets = sc.bullets.filter(b => b.team === 0); sc.enemyLobs = []; if (sc.rollers) for (const rl of sc.rollers) if (rl.kind !== 'wave') sc.breakRoller(rl); else rl.done = true; sc.markers = sc.markers.filter(m => m.team === 0 || m.d);
-  const B = sc.boss;
-  if (B && sc.bossStarted && B.alive) { B.takeDamage(B.max * 0.25, 0, B.x, B.y); B.stunFor(3, true); FX.text(B.x, B.y - 80, '-25%', '#ff8059'); }
-  for (const h of sc.heroes) if (h.alive) { h.heal(h.maxHp * 0.35); FX.ring(h.x, h.y - 14, 36, '#80ff80', 0.5); FX.text(h.x, h.y - 52, '+35% HP', '#80ff80'); }
-  sc.shake = 12; Snd.boom(); Banner.set('يا وليّ النِعَم!', 1.2);
+  sc.bullets = sc.bullets.filter(b => b.team === 0 || Math.abs(b.x - cx) > WALY_R);
+  sc.enemyLobs = sc.enemyLobs.filter(l => Math.abs(l.x - cx) > WALY_R);
+  if (sc.rollers) for (const rl of sc.rollers) if (Math.abs(rl.x - cx) <= WALY_R) { if (rl.kind !== 'wave') sc.breakRoller(rl); else rl.done = true; }
+  for (const h of sc.heroes) if (h.alive && Math.abs(h.x - cx) <= WALY_R * 1.3) {
+    h.heal(h.maxHp * 0.35); h.buffs.wali = { m: { dmg: 1.4, spd: 1.15 }, t: WALY_BUFF };
+    FX.ring(h.x, h.y - 14, 34, '#ffe680', 0.5); FX.text(h.x, h.y - 54, '+HP  POWER', '#ffe680');
+  }
+  // shockwave rings + dust along the ground
+  FX.ring(cx, GROUND - 6, 40, '#fff2b3', 0.35); FX.ring(cx, GROUND - 6, WALY_R * 0.6, '#ffd24d', 0.45); FX.ring(cx, GROUND - 6, WALY_R, '#ffffff', 0.55);
+  for (let i = 0; i < 26; i++) { const sd = i % 2 ? 1 : -1; FX.add({ k: 'p', x: cx + rnd(-10, 10), y: GROUND - 2, vx: sd * rnd(90, 300), vy: rnd(-50, -8), col: i % 3 ? '#e6d3a0' : '#ffd24d', d: rnd(0.35, 0.8) }); }
+  sc.shake = 11; Snd.shockwave(); Snd.boom();
 }
 function coverCanvas(im, w, h) {
   if (!im.ok) return null; if (im.cache2) return im.cache2;
@@ -969,42 +988,31 @@ function drawCameoHUD(sc) {
   txt('يا وليّ النِعَم!', x + 4, y + 0, { size: 8, bold: true, color: c.used ? '#8a8070' : ready ? '#ffe680' : '#f2e6c8', maxW: 72 });
   if (ready && pulse > 0.5 || !ready) { R(ctx, x + w - 18, y + 2, 14, 8, c.used ? '#444' : ready ? '#c98a14' : CAMEO_OLIVE); txt(c.used ? '✓' : 'C', x + w - 11, y + 2, { size: 7, bold: true, align: 'center', color: '#fff6dc', shadow: false }); }
 }
-function drawCameo(sc) {
+// Waly is a character now: drawn in the world (drawWaly, called from drawActors) with his own sheet, aura and a telegraphed shockwave ring. No cut-in, no card, no banner.
+function drawCameo() { }
+function drawWaly(sc) {
   const c = sc.cameo; if (!c || !c.active) return;
-  const t = c.t, k = t / CAMEO_TIME, cx = W / 2, cy = H / 2 - 4, fadeOut = t > CAMEO_TIME - 0.2 ? (CAMEO_TIME - t) / 0.2 : 1;
-  ctx.save(); ctx.globalAlpha = 0.55 * fadeOut; R(ctx, 0, 0, W, H, '#2a1208'); ctx.restore();
-  // radial speed-lines (terracotta + gold)
-  ctx.save(); ctx.globalAlpha = 0.85 * fadeOut; const n = 40, rot = t * 0.5;
-  for (let i = 0; i < n; i++) {
-    const a = rot + i / n * Math.PI * 2, w2 = 0.045 + (i % 3) * 0.02, r0 = 60 + ((i * 37) % 40), r1 = 420;
-    ctx.fillStyle = i % 2 ? '#ffd24d' : CAMEO_COL; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a - w2) * r1, cy + Math.sin(a - w2) * r1); ctx.lineTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); ctx.lineTo(cx + Math.cos(a + w2) * r1, cy + Math.sin(a + w2) * r1); ctx.closePath(); ctx.fill();
+  const t = c.t, x = Math.round(c.x), y = GROUND, tt = performance.now() / 1000;
+  const aIn = clamp(t / 0.2, 0, 1), aOut = clamp((CAMEO_TIME - t) / 0.45, 0, 1), a = Math.min(aIn, aOut);
+  ctx.save();
+  // aura pooling around him while he charges (gold glow + rising sparks)
+  if (t < 1.35) {
+    const k = clamp(t / WALY_HIT, 0, 1), g = ctx.createRadialGradient(x, y - 18, 2, x, y - 18, 30 + 14 * k);
+    g.addColorStop(0, `rgba(255,236,150,${0.55 * a})`); g.addColorStop(1, 'rgba(255,200,60,0)'); ctx.fillStyle = g; ctx.fillRect(x - 50, y - 60, 100, 70);
+    for (let i = 0; i < 6; i++) { const u = (tt * 0.9 + i / 6) % 1, sx = x + Math.sin(i * 2.1 + tt * 3) * (10 + 8 * k), sy = y - 6 - u * 46; ctx.globalAlpha = (1 - u) * a; R(ctx, Math.round(sx), Math.round(sy), 2, 2, '#fff2b3'); }
+    ctx.globalAlpha = 1;
+    // the ring that shows exactly how far the shockwave will reach
+    if (t < WALY_HIT + 0.05) { ctx.strokeStyle = `rgba(255,214,90,${(0.25 + 0.2 * Math.sin(tt * 14)) * a * k})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(x, y - 1, WALY_R, 9, 0, 0, Math.PI * 2); ctx.stroke(); }
   }
+  // the slam: a flat golden ring sweeps out to the full radius
+  if (c.hit && t < WALY_HIT + 0.4) { const u = (t - WALY_HIT) / 0.4, r = WALY_R * (1 - Math.pow(1 - u, 2)); ctx.strokeStyle = `rgba(255,246,200,${1 - u})`; ctx.lineWidth = 3 - 2 * u; ctx.beginPath(); ctx.ellipse(x, y - 2, r, r * 0.07 + 2, 0, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.lineWidth = 1;
+  // character: arms-up -> glowing hands -> palms down -> impact -> recover -> cheer
+  let row = 'fire', i;
+  if (t < 0.32) i = 0; else if (t < 0.62) i = 1; else if (t < WALY_HIT) i = 2; else if (t < WALY_HIT + 0.12) i = 3; else if (t < WALY_HIT + 0.3) i = 4; else if (t < 1.45) i = 5; else { row = 'victory'; i = (t - 1.45) * 3; }
+  const rise = t < 0.2 ? (1 - aIn) * 6 : 0;
+  CHR.draw('waly', row, i, x, y + rise, c.f, { a });
   ctx.restore();
-  ctx.save(); ctx.globalAlpha = fadeOut; ctx.lineWidth = 2;
-  for (let r = 0; r < 3; r++) { const rr = ((t * 260 + r * 90) % 300) + 20; ctx.strokeStyle = r % 2 ? '#ffd24d' : CAMEO_COL; ctx.globalAlpha = fadeOut * (1 - rr / 330); ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke(); }
-  ctx.restore(); ctx.lineWidth = 1;
-  // flash
-  if (t < 0.3) { ctx.globalAlpha = 0.85 * (1 - t / 0.3); R(ctx, 0, 0, W, H, CAMEO_COL); ctx.globalAlpha = 1; }
-  // cut-in box (riveted olive frame)
-  const ease = t < 0.28 ? 1 + 2.7 * Math.pow(t / 0.28 - 1, 3) + 1.7 * Math.pow(t / 0.28 - 1, 2) : 1, sc2 = 0.35 + 0.65 * clamp(ease, 0, 1.12);
-  const BW = 300, BH = 168, IW = 280, IH = 148;
-  ctx.save(); ctx.globalAlpha = fadeOut; ctx.translate(cx, cy); ctx.rotate(-0.035); ctx.scale(sc2, sc2);
-  R(ctx, -BW / 2 - 3, -BH / 2 - 3, BW + 6, BH + 6, '#14160f'); R(ctx, -BW / 2, -BH / 2, BW, BH, CAMEO_OLIVE); R(ctx, -BW / 2 + 2, -BH / 2 + 2, BW - 4, 2, '#9aa086'); R(ctx, -BW / 2 + 2, BH / 2 - 4, BW - 4, 2, '#454a3b');
-  for (const [bx, by] of [[-BW / 2 + 3, -BH / 2 + 3], [BW / 2 - 8, -BH / 2 + 3], [-BW / 2 + 3, BH / 2 - 8], [BW / 2 - 8, BH / 2 - 8]]) { R(ctx, bx, by, 5, 5, '#2d3026'); R(ctx, bx + 1, by + 1, 3, 3, '#c3c8b3'); }
-  R(ctx, -IW / 2 - 2, -IH / 2 - 2, IW + 4, IH + 4, '#14160f');
-  ctx.save(); ctx.beginPath(); ctx.rect(-IW / 2, -IH / 2, IW, IH); ctx.clip();
-  const art = coverCanvas(cameoImg, IW, IH);
-  if (art) { const z = 1 + k * 0.05; ctx.scale(z, z); ctx.drawImage(art, -IW / 2, -IH / 2); }
-  else {   // procedural dossier fallback
-    const g = ctx.createLinearGradient(0, -IH / 2, 0, IH / 2); g.addColorStop(0, '#e9b36b'); g.addColorStop(1, '#8a5a38'); ctx.fillStyle = g; ctx.fillRect(-IW / 2, -IH / 2, IW, IH);
-    ctx.globalAlpha = fadeOut * 0.5; ctx.strokeStyle = '#fff2b3'; ctx.lineWidth = 3; for (let r = 0; r < 3; r++) { ctx.beginPath(); ctx.arc(0, 18, 36 + r * 28 + (t * 60) % 28, 0, Math.PI * 2); ctx.stroke(); } ctx.globalAlpha = fadeOut; ctx.lineWidth = 1;
-    const NA = nsArt(), jump = Math.abs(Math.sin(t * 9)) * 10;
-    if (NA) nsDraw(NA.sheikh.bless, 0, 62 - jump, 1, { sx: 2.4, sy: 2.4 });
-    R(ctx, -92, -IH / 2 + 10, 184, 34, '#f4ecd8'); R(ctx, -90, -IH / 2 + 12, 180, 30, '#fbf6e8'); ctx.strokeStyle = CAMEO_COL; ctx.lineWidth = 2; ctx.strokeRect(-92, -IH / 2 + 10, 184, 34); ctx.lineWidth = 1;
-    txt('يا وليّ النِعَم!', 0, -IH / 2 + 14, { size: 22, bold: true, align: 'center', color: '#3a1d0e', shadow: false });
-  }
-  ctx.restore(); ctx.restore();
-  if (t > 0.5) { ctx.globalAlpha = fadeOut; txt('سيبوهم عليّا يا رجالة!', cx, cy + BH / 2 + 8, { size: 11, bold: true, align: 'center', color: '#fff0c8' }); ctx.globalAlpha = 1; }
 }
 
 // ---------------------------------------------------------------- Wali Al-Neam cameo
@@ -1097,7 +1105,7 @@ let scene = null, sceneName = '', paused = false, timeScale = 1, fade = 0, fadeT
 const SCENES = {};
 function go(name, delayFade = true) { if (name === 'LOADING') Voice.resetOnce(); if (Net.guest && !Net.force && name !== 'TITLE') return; if (delayFade) { fadeTo = name; fade = 0.001; } else { setScene(name); } }
 function setScene(name) { sceneName = name; scene = SCENES[name]; paused = false; timeScale = 1; uiReset(); Banner.s = ''; scene.enter(); Net.onScene(name); }
-function overlayActive() { return SettingsUI.overlay || (scene && ((scene.wali && scene.wali.active) || (scene.cameo && scene.cameo.active))); }
+function overlayActive() { return SettingsUI.overlay || (scene && ((scene.wali && scene.wali.active))); }
 
 // ---------------------------------------------------------------- Scene 1 art: title_screen.png / hero_select.png (optional, 1344x756)
 function optImg(src) { const im = PRE.add(new Image()); im.opt = true; im.ok = false; im.onload = () => { im.ok = true; im.cache = null; }; im.onerror = () => { im.ok = false; }; im.src = src; return im; }
@@ -2083,6 +2091,40 @@ function nsDust(e, dt, x, y, facing) {   // footfall puffs while running on the 
   FX.add({ k: 'p', x: x - facing * 4 + rnd(-2, 2), y: y - 1, vx: -facing * rnd(10, 36), vy: rnd(-26, -8), col: Math.random() < 0.5 ? '#cdb98f' : '#a99872', d: 0.32 });
 }
 
+// ---- CHARACTER ATLASES (assets/chars/<name>.png): transparent 8x7 grids of 64x64 cells, one row per state, already at game scale and drawn 1:1.
+// Every frame is ground-anchored at (AX, AY) = feet centre, so any state can be swapped in place without the body hopping. Art faces right; facing < 0 mirrors it.
+const CHR = {
+  CW: 64, CH: 64, AX: 32, AY: 61,
+  ROW: { idle: [0, 5], walk: [1, 8], melee: [2, 6], fire: [3, 6], hit: [4, 4], defeat: [5, 6], victory: [6, 4] },
+  // fire-row map: aim = clean aiming pose · fire = recoil/flash pose · throw = throw frames · mz = muzzle (px from the feet, facing right) · baked = the fire frame already carries its own muzzle flash
+  D: {
+    shams: { aim: 0, fire: 1, throw: [3, 4], mz: [24, -26], baked: true },
+    salama: { aim: 0, fire: 3, throw: [4, 5], mz: [17, -27], baked: false },
+    shoma: { aim: 3, fire: 4, throw: [0, 1, 2], mz: [23, -28], baked: true },
+    abdo: { aim: 0, fire: 1, throw: [4, 5], mz: [20, -26], baked: true },
+    geeidy: { aim: 3, fire: 4, throw: [0, 1, 2], mz: [23, -27], baked: true },
+    awad: { aim: 0, fire: 1, throw: [2, 4], mz: [19, -27], baked: true },
+    sambo: { aim: 0, fire: 0, throw: [3, 4, 5], mz: [20, -26], baked: false },   // fire frame 1 has its flash on the wrong side of the rifle in the sheet -> engine flash instead
+    hanna: { aim: 0, fire: 0, throw: [1, 2, 3, 4, 5], mz: [15, -24], baked: false },
+    waly: { aim: 0, fire: 0, throw: [0, 1, 2, 3, 4, 5], mz: [17, -31], baked: false },   // Waly El-Niam: support / power + area-shockwave sheet (no gun, no club)
+  },
+  ROLE: ['shams', 'salama', 'shoma', 'abdo', 'geeidy', 'awad', 'sambo'],   // ROLES[0..6]: Shams · Salama · Shoma(slot 2) · Abdo · Ge'eidy-slot(vest brawler) · Awad · Sambo
+  H: 38,   // standing height in game px
+  img: {},
+  load() { for (const k in this.D) this.img[k] = optImg(`assets/chars/${k}.png`); },
+  ready(k) { const i = this.img[k]; return !!(i && i.ok); },
+  // frame r (row name), i (index) -> drawn with the feet at (x, y)
+  draw(k, row, i, x, y, facing, o = {}) {
+    const im = this.img[k]; if (!im || !im.ok) return false; const [r, n] = this.ROW[row]; i = clamp(Math.floor(i), 0, n - 1);
+    ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(x + (o.dx || 0)), Math.round(y + (o.dy || 0)));
+    if (o.rot) { const pv = o.piv == null ? 12 : o.piv; ctx.translate(0, -pv); ctx.rotate(o.rot); ctx.translate(0, pv); }
+    ctx.scale((facing < 0 ? -1 : 1) * (o.sx || 1), o.sy || 1);
+    if (o.a != null && o.a < 1) ctx.globalAlpha *= Math.max(0, o.a);
+    ctx.drawImage(im, i * this.CW, r * this.CH, this.CW, this.CH, -this.AX, -this.AY, this.CW, this.CH);
+    ctx.restore(); return true;
+  },
+};
+CHR.load();
 class SideHero {
   constructor(role, region, pid = 1) {
     Object.assign(this, { role, region, pid, team: 0, alive: true, x: 60, y: GROUND, vx: 0, vy: 0, onGround: true, facing: 1, crouch: false, aim: [1, 0] });
@@ -2115,10 +2157,26 @@ class SideHero {
     FX.text(this.x, this.y - 50, dup ? `${w.letter}  +AMMO` : w.call || w.en, '#ffd24d'); Banner.set(w.call || w.en, 0.9);
     Snd.tone(520, 0.07, 'square', 0.06, 0); setTimeout(() => Snd.tone(780, 0.07, 'square', 0.06, 0), 70); setTimeout(() => Snd.tone(1040, 0.12, 'square', 0.06, 0), 140);
   }
-  box() { if (this.inTuk && scene && scene.tuk) return scene.tuk.box(); const h = this.crouch ? 18 : 30; return { x: this.x - 7, y: this.y - h, w: 14, h }; }
+  // Why is the hero not advancing? Held direction + no horizontal progress for 0.4s -> name the exact blocker (collider / lock zone / screen-edge clamp / world boundary / boss arena) once per spot.
+  logBlock(sc, inp, x0, dt) {
+    const want = Math.sign(inp.mx || 0), moved = this.x - x0;
+    if (!want || sc.finished || Math.abs(moved) > Math.abs(this.vx * dt) * 0.4) { this.blkT = 0; return; }
+    this.blkT = (this.blkT || 0) + dt; if (this.blkT < 0.4) return;
+    let why;
+    const hit = sc.solids.find(s => !s.oneWay && !s.gone && !s.burst && Math.abs((want > 0 ? s.x : s.x + s.w) - (this.x + want * 7)) < 3 && this.y > s.y + 1 && this.y - 28 < s.y + s.h);
+    if (hit) why = `COLLIDER ${hit.kind} x=${Math.round(hit.x)}..${Math.round(hit.x + hit.w)} top=${Math.round(hit.y)} (jump it)`;
+    else if (want > 0 && this.x >= sc.cam + W - 10.5) why = sc.lock ? `LOCK ZONE: wave not cleared (queued=${sc.spawnQ.length}, alive=${sc.enemies.filter(e => e.alive).length}, t=${sc.lock.t.toFixed(1)}s/45)` : `CAMERA EDGE clamp: camMax=${Math.round(sc.camMax)} cam=${Math.round(sc.cam)}${sc.bossStarted ? ' (boss arena lock)' : ''}`;
+    else if (want < 0 && this.x <= sc.cam + 10.5) why = `CAMERA EDGE clamp (forward-only camMin=${Math.round(sc.camMin)})`;
+    else if (this.x >= WORLD_W - 6.5) why = 'WORLD BOUNDARY';
+    else if (sc.bossStarted && want < 0 && this.x <= ARENA_L + 12.5) why = 'BOSS ARENA left clamp';
+    else why = 'UNKNOWN (stuck vy=' + Math.round(this.vy) + ' onGround=' + this.onGround + ')';
+    const key = why.replace(/[0-9.]+s\/45|queued=\d+|alive=\d+/g, '') + '@' + Math.round(this.x / 20); if (this._blkKey === key) return; this._blkKey = key;
+    (sc.blockLog = sc.blockLog || []).push({ x: Math.round(this.x), why }); console.warn('[HS-BLOCK] hero x=' + Math.round(this.x) + ' -> ' + why);
+  }
+  box() { if (this.inTuk && scene && scene.tuk) return scene.tuk.box(); const h = this.crouch ? 22 : 35; return { x: this.x - 7, y: this.y - h, w: 14, h }; }   // hurtbox matches the 38px atlas figure (head included)
   gun() { const [ax, ay] = this.aim; const gy = this.y - (this.crouch ? 10 : 19); return [this.x + ax * 10 + (ax === 0 ? this.facing * 2 : 0), gy + ay * 10]; }
   update(dt, sc) {
-    this.anim += dt; this.flash = Math.max(0, this.flash - dt); this.inv = Math.max(0, this.inv - dt); this.dropT = Math.max(0, (this.dropT || 0) - dt); this.talk = Math.max(0, this.talk - dt);
+    this.anim += dt; this.flash = Math.max(0, this.flash - dt); this.inv = Math.max(0, this.inv - dt); this.dropT = Math.max(0, (this.dropT || 0) - dt); this.hitT = Math.max(0, (this.hitT || 0) - dt); this.talk = Math.max(0, this.talk - dt);
     this.fireCd = Math.max(0, this.fireCd - dt); this.fireT = Math.max(0, this.fireT - dt); this.mouseT = Math.max(0, this.mouseT - dt); this.actT = Math.max(0, (this.actT || 0) - dt);
     for (const id in this.buffs) { this.buffs[id].t -= dt; if (this.buffs[id].t <= 0) delete this.buffs[id]; }
     if (this.charges < this.maxCh) { this.abCd -= dt; if (this.abCd <= 0) { this.charges++; this.abCd = this.charges < this.maxCh ? this.stat('cd') : 0; } }
@@ -2142,8 +2200,10 @@ class SideHero {
     if (inp.jump && inp.down && this.onGround && this.y < GROUND - 1) { this.dropT = 0.28; this.onGround = false; this.vy = 40; this.crouch = false; Snd.tone(170, 0.06, 'triangle', 0.04, -60); }   // Down + Jump: drop through a one-way ledge
     else if (inp.jump && this.onGround) { this.vy = -340; this.onGround = false; this.crouch = false; Snd.tone(220, 0.08, 'square', 0.05, 220); }
     this.vy += GRAV * dt;
+    const x0 = this.x;
     sc.moveBody(this, this.vx * dt, this.vy * dt);
     this.x = clamp(this.x, sc.cam + 10, sc.cam + W - 10);
+    if (!this.remote) this.logBlock(sc, inp, x0, dt);
     if (this.onGround && !this.crouch && Math.abs(this.vx) > 20) nsDust(this, dt, this.x, this.y, this.facing);
     // 8-direction aim
     let ax = this.facing, ay = 0;
@@ -2217,7 +2277,7 @@ class SideHero {
     if (!this.alive || team === this.team) return;
     if (this.inTuk) { const tk = scene && scene.tuk; if (tk) tk.takeDamage(a); return; }   // the armour soaks it
     if (this.inv > 0) return;
-    this.hp = Math.max(0, this.hp - a); this.inv = 0.45; this.flash = 0.1; Snd.hit();
+    this.hp = Math.max(0, this.hp - a); this.inv = 0.45; this.flash = 0.1; this.hitT = 0.32; Snd.hit();
     if (this.hp <= 0) { this.alive = false; this.vy = -200; this.vx = -this.facing * 60; }
   }
   heal(a) { if (this.alive) this.hp = Math.min(this.maxHp, this.hp + a); }
@@ -2228,30 +2288,37 @@ class SideHero {
     if (this.inTuk) return;
     shadowOval(this.x, this.y, 9, 3);
     ctx.strokeStyle = REGIONS[this.region].col; ctx.beginPath(); ctx.ellipse(Math.round(this.x), this.y, 9, 3, 0, 0, Math.PI * 2); ctx.stroke();
-    const A = nsArt(); if (!A) return;
-    const E = A.hero[this.role], T = NS_HF[this.role], f = this.facing, t = this.anim, win = !!(scene && scene.finished) && this.alive;
-    const air = !this.onGround && this.alive;
-    const st = !this.alive ? 'idle' : win ? 'victory' : this.actT > 0 ? this.actK : this.crouch ? 'crouch' : air ? 'run' : this.fireT > 0 ? 'shoot' : Math.abs(this.vx) > 5 ? 'run' : 'idle';
-    const key = T[st], fr = E[key] || E.idle || E.run, o = { piv: 12 };
-    if (!this.alive) { o.rot = -f * (Math.PI / 2) * Math.min(1, this.deadT * 5); o.dy = -4 * Math.min(1, this.deadT * 5); o.piv = 0; o.a = clamp(1 - (this.deadT - 2.5) / 0.8, 0.25, 0.8); }
-    else if (st === 'crouch') { if (key !== 'cover') { o.sy = 0.78; o.sx = 1.06; } }
-    else if (st === 'run' && !air) { o.dy = -Math.abs(Math.sin(t * 12)) * 2; o.rot = Math.sin(t * 12) * 0.06; }
-    else if (st === 'idle') { o.sy = 1 + Math.sin(t * 6) * 0.025; }   // breathing
-    else if (st === 'shoot') { o.dx = -f * (this.fireT / 0.15) * 2; }
-    else if (st === 'melee') { o.dx = f * 3; }
-    else if (st === 'victory') { o.dy = -Math.abs(Math.sin(t * 5)) * 1.5; }
-    if (this.alive && (st === 'shoot' || st === 'run' || st === 'idle') && this.aim[1] !== 0) o.rot = (o.rot || 0) + this.aim[1] * f * (this.aim[0] === 0 ? 0.9 : 0.45);
-    if (this.inv > 0 && Math.floor(this.inv * 20) % 2) o.a = 0.5;
+    const k = CHR.ROLE[this.role], D = CHR.D[k]; if (!CHR.ready(k)) return;
+    const f = this.facing, t = this.anim, win = !!(scene && scene.finished) && this.alive, air = !this.onGround && this.alive, o = {};
+    const st = !this.alive ? 'defeat' : win ? 'victory' : this.actT > 0 && this.actK ? this.actK : this.hitT > 0 ? 'hit' : this.crouch ? 'crouch' : air ? 'air' : this.fireT > 0 ? 'shoot' : Math.abs(this.vx) > 5 ? 'run' : 'idle';
+    let row = 'idle', i = 0, baked = false;
+    if (st === 'defeat') { row = 'defeat'; i = Math.min(4, this.deadT * 7); o.a = clamp(1 - (this.deadT - 2.5) / 0.8, 0.25, 1); }
+    else if (st === 'victory') { row = 'victory'; i = t * 3; o.dy = -Math.abs(Math.sin(t * 5)) * 1.5; }
+    else if (st === 'melee') { row = 'melee'; i = (0.3 - this.actT) / 0.3 * 6; }
+    else if (st === 'throw') { row = 'fire'; i = D.throw[Math.min(D.throw.length - 1, Math.floor((0.3 - this.actT) / 0.3 * D.throw.length))]; }
+    else if (st === 'hit') { row = 'hit'; i = (0.32 - this.hitT) / 0.32 * 4; }
+    else if (st === 'crouch') { row = 'idle'; i = 0; o.sy = 0.8; o.sx = 1.05; }
+    else if (st === 'air') { row = 'walk'; i = 2; }
+    else if (st === 'shoot') { row = 'fire'; baked = D.baked && this.aim[1] === 0 && this.fireT > 0.09; i = baked ? D.fire : D.aim; o.dx = -f * (this.fireT / 0.15) * 1.5; }
+    else if (st === 'run') { row = 'walk'; i = t * 12 * clamp(Math.abs(this.vx) / 60, 0.7, 1.4); }
+    else { row = 'idle'; i = t * 2.5; }
+    if (this.alive && (st === 'shoot' || st === 'run' || st === 'idle') && this.aim[1] !== 0) o.rot = this.aim[1] * f * (this.aim[0] === 0 ? 0.9 : 0.45);
+    if (this.inv > 0 && this.alive && Math.floor(this.inv * 20) % 2) o.a = 0.5;
+    if (this.alive && this.buffs.wali) {   // Waly's power: soft golden aura + rising sparks while the buff lasts
+      const bt = performance.now() / 1000, ba = Math.min(1, this.buffs.wali.t / 1.2), g = ctx.createRadialGradient(this.x, this.y - 18, 3, this.x, this.y - 18, 26);
+      g.addColorStop(0, `rgba(255,226,120,${0.38 * ba})`); g.addColorStop(1, 'rgba(255,200,60,0)'); ctx.fillStyle = g; ctx.fillRect(this.x - 30, this.y - 50, 60, 56);
+      for (let q = 0; q < 3; q++) { const u = (bt * 1.1 + q / 3) % 1; ctx.globalAlpha = (1 - u) * ba; R(ctx, Math.round(this.x + Math.sin(q * 2.4 + bt * 4) * 9), Math.round(this.y - 8 - u * 36), 2, 2, '#fff2b3'); } ctx.globalAlpha = 1;
+    }
     if (this.flash > 0) ctx.filter = 'brightness(3)';
-    nsDraw(fr, this.x, this.y, f, o);
+    CHR.draw(k, row, i, this.x, this.y, f, o);
     ctx.filter = 'none';
     if (!this.alive) return;
-    if (this.fireT > 0.06) {   // muzzle flash at the barrel tip
+    if (this.fireT > 0.06 && !baked) {   // muzzle flash at the barrel tip
       let [fx, fy] = this.gun();
-      if (this.aim[1] === 0 && fr.mz && st !== 'crouch') { fx = this.x + f * fr.nat * fr.mz[0] + (o.dx || 0); fy = this.y + fr.mz[1]; }
+      if (this.aim[1] === 0 && st !== 'crouch') { fx = this.x + f * D.mz[0] + (o.dx || 0); fy = this.y + D.mz[1]; }
       nsFlash(fx, fy, this.aim[0] || f, this.aim[1], 1, this.weapon().pellets > 1 || this.weapon().rocket ? 'cone' : 'burst');
     }
-    const top = this.y - fr.h - 6;
+    const top = this.y - CHR.H - 6;
     ctx.fillStyle = this.pid === 2 ? '#66ccff' : '#ffd933'; txt(`${this.pid}P`, this.x, top - 8, { size: 7, align: 'center', color: ctx.fillStyle }); ctx.beginPath(); ctx.moveTo(this.x - 3, top); ctx.lineTo(this.x + 3, top); ctx.lineTo(this.x, top + 4); ctx.fill();
   }
 }
@@ -3846,6 +3913,10 @@ function drawAmmoHUD(sc) {
   });
 }
 
+const LEVEL1_CLOCK = 240;   // arcade ticks (1 tick ≈ 1.6 s ≈ 6.4 min) — covers the 3 alley zones + the ambush boss zone; tune here
+const TIMEOUT_REFILL = 60;  // ticks given back after a timeout continue
+const LOCK_FAILSAFE = 25;   // seconds a lock-zone may hold the screen before it releases itself
+const STEP_UP = 36;   // low cover (crate / sandbag / barricade) up to this height is climbed automatically instead of blocking the hero
 const MAX_ACTIVE = 4;   // standard enemies alive at once (boss excluded)
 function drawGo(sc) {
   if (!(sc.goT > 0) || sc.bossStarted) return;
@@ -3862,7 +3933,7 @@ function drawTelegraph(b) {   // readable wind-up: red floor strip + alert mark 
 }
 const SIDE_CFG = {};
 SIDE_CFG['1-1'] = {
-  theme: null, clock: 270, mission: true, sub: 'استرجع مسروقات الحارة وحرر الأهالي', title: '1-1  مدخل الحارة  —  MISSION START!', bossName: 'وحش الحارة', boss: () => new AlleyBeast(2600),
+  theme: null, clock: LEVEL1_CLOCK, mission: true, sub: 'استرجع مسروقات الحارة وحرر الأهالي', title: '1-1  مدخل الحارة  —  MISSION START!', bossName: 'وحش الحارة', boss: () => new AlleyBeast(2600),
   layout(sc, H) {
     const AL = alleyArt();
     const NA = nsArt(), cov = (kind, x) => { const d = NA ? NA.obs[kind] : { w: Math.round(NS_OBS[kind].h * 1.4), h: NS_OBS[kind].h }; H.box(kind, x, d.w, d.h); };
@@ -4053,13 +4124,14 @@ SCENES.S11 = {
     FX.ring(x, y, 10, c[0], 0.35); for (let i = 0; i < 34; i++) { const a = i / 34 * Math.PI * 2, v = rnd(40, 95); FX.add({ k: 'p', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, col: i % 3 ? c[0] : c[1], d: rnd(0.7, 1.2) }); } Snd.hit();
   },
   // ---- ARKA level-1 additions: CONTINUE countdown · Waly / Hanna callouts · Hanna bonus spot · strafing aircraft · scrap-boss parts
-  say(who, text, dur = 3.4) { if (this.callouts.some(c => c.text === text)) return; this.callouts.push({ who, text, t: 0, dur }); if (this.callouts.length > 2) this.callouts.shift(); },
+  say(who, text, dur = 3.4) { if (who === 'wali') return; if (this.callouts.some(c => c.text === text)) return; this.callouts.push({ who, text, t: 0, dur }); if (this.callouts.length > 2) this.callouts.shift(); },
   updateContinue(dt) {
     const c = this.cont; c.acc += dt; FX.update(dt);
     for (const hh of this.heroes) if (!hh.alive) { hh.deadT += dt; hh.vy += GRAV * dt; this.moveBody(hh, hh.vx * dt, hh.vy * dt); hh.vx *= 0.9; }
     if (c.acc >= 1) { c.acc -= 1; c.t--; if (c.t >= 0) Snd.tone(c.t < 3 ? 520 : 380, 0.08, 'square', 0.05, 0); }
     if (pressed.Enter || pressed.NumpadEnter || mouse.click || padJust(0, 9) || padJust(0, 0)) {   // Enter / tap / Start: respawn with invulnerability blink
       for (const hh of this.heroes) if (!hh.alive) { hh.alive = true; hh.hp = hh.maxHp; hh.inv = 3; hh.flash = 0; hh.vx = hh.vy = 0; hh.x = clamp(this.cam + 54, 10, WORLD_W - 10); hh.y = GROUND; hh.onGround = true; hh.deadT = 0; hh.charges = hh.maxCh; }
+      if (this.stageClock && this.clock <= 0) { this.clock = TIMEOUT_REFILL; this.clockT = 0; }
       this.cont = null; Banner.set('رجعت تاني! — CONTINUE', 1.2); Snd.ok(); mouse.click = false; return;
     }
     if (c.t < 0) { this.cont = null; this.finished = true; Banner.set('GAME OVER', 1.6); this.timers.push({ t: 2, fn: () => endStage(this, false) }); }
@@ -4079,8 +4151,11 @@ SCENES.S11 = {
   drawHanna() {
     const hn = this.hanna; if (!hn) return; const x = Math.round(hn.x), y = GROUND, tt = this.t;
     shadowOval(x, y, 9, 2);
-    R(ctx, x - 6, y - 26, 12, 26, '#1d1d24'); R(ctx, x - 7, y - 20, 14, 20, '#26262f'); R(ctx, x - 4, y - 32, 8, 7, '#d9a77c'); R(ctx, x - 5, y - 34, 10, 4, '#1d1d24');
-    R(ctx, x - 9, y - 12, 7, 6, '#a86b2c'); R(ctx, x - 9, y - 13, 7, 1, '#d9a21f');
+    if (hn.used && hn.ut == null) hn.ut = 0; if (hn.ut != null) hn.ut += 1 / 60;
+    const fc = (this.heroes[0] ? this.heroes[0].x : x) < x ? -1 : 1;   // always faces the hero
+    if (!hn.used) CHR.draw('hanna', 'idle', tt * 2.5, x, y, fc);
+    else if (hn.ut < 0.9) CHR.draw('hanna', 'fire', hn.ut / 0.9 * 6, x, y, fc);   // hands the kit over
+    else CHR.draw('hanna', 'victory', tt * 3, x, y, fc);
     if (!hn.used) { const a = 0.35 + 0.25 * Math.sin(tt * 5); ctx.strokeStyle = `rgba(255,210,77,${a})`; ctx.strokeRect(x - 15.5, y - 40.5, 30, 42); txt('حنّة', x, y - 50 + Math.round(Math.sin(tt * 4)), { size: 8, align: 'center', color: '#ffd24d', bold: true }); }
   },
   drawArka() {
@@ -4131,11 +4206,9 @@ SCENES.S11 = {
       } else if (a.k === 'pigeon') {
         const fr = a.drop ? A.veh.pigeon.tea : A.veh.pigeon.parcel;
         nsDraw(fr, a.x, a.y + fr.h * 0.5 + Math.round(Math.sin(a.t * 14) * 2), 1, { sy: 1 + Math.sin(a.t * 14) * 0.04 });
-      } else if (a.k === 'sheikh') {   // «يا وليّ النِعَم» cut-in: blast, then the blessing
-        const fr = a.t < 1.0 ? A.sheikh.blast : A.sheikh.bless;
-        nsDraw(fr, a.x, a.y, a.f, { a: clamp(2.4 - a.t, 0, 1), sy: 1 + Math.sin(a.t * 6) * 0.02 });
       }
     }
+    drawWaly(this);
   },
   addProp(kind, x) { this.props.push({ kind, x, used: false, hits: 0, big: currentStage === 4 && kind === 'gas' }); },
   smash(s, owner) {   // breakable crate stack
@@ -4212,7 +4285,10 @@ SCENES.S11 = {
     let nx = e.x + dx;
     for (const s of this.solids) {
       if (s.oneWay || s.gone || s.burst) continue;   // flat rubble is walkable
-      if (nx + halfW > s.x && nx - halfW < s.x + s.w && e.y > s.y + 1 && e.y - hgt < s.y + s.h) { nx = dx > 0 ? s.x - halfW : s.x + s.w + halfW; bl.x = true; }
+      if (nx + halfW > s.x && nx - halfW < s.x + s.w && e.y > s.y + 1 && e.y - hgt < s.y + s.h) {
+        if (e.team === 0 && e.onGround && s.solid && e.y - s.y <= STEP_UP && s.y - hgt > 0 && !this.solids.some(o => o !== s && !o.oneWay && !o.gone && !o.burst && nx + halfW > o.x && nx - halfW < o.x + o.w && s.y > o.y - 1 && s.y - hgt < o.y + o.h && o.y < s.y)) { e.y = s.y; e.vy = 0; continue; }   // mantle low cover: walk up onto it, no jump needed
+        nx = dx > 0 ? s.x - halfW : s.x + s.w + halfW; bl.x = true;
+      }
     }
     if (this.bossStarted && e.team === 0) nx = Math.max(nx, ARENA_L + 12);
     e.x = clamp(nx, 6, WORLD_W - 6);
@@ -4299,12 +4375,12 @@ SCENES.S11 = {
       if (lk && !this.bossStarted) { this.lock = { t: 0 }; this.camMax = Math.max(this.camMin, Math.min(this.camMax, this.cam)); }
     }
     this.spawnCd -= dt; this.goT = Math.max(0, this.goT - dt);
-    if (this.spawnQ.length && this.spawnCd <= 0 && this.enemies.filter(e => e.alive).length < MAX_ACTIVE) {
+    if (this.spawnQ.length && this.spawnCd <= 0 && this.enemies.filter(e => e.alive && !e.air).length < MAX_ACTIVE) {
       const [k, side, off = 0, lvl = 0] = this.spawnQ.shift(); this.spawnCd = 0.8;
       if (VEH_KINDS[k]) { this.enemies.push(new WarVehicle(this, k)); Banner.set(k === 'tank' ? 'دبابة قدّامك!' : k === 'truck' ? 'عربية جنود!' : 'عربية مدرّعة!', 1.1); Snd.boom && Snd.boom(); }
       else if (side === 'A') this.spawnAt(k, off, GROUND - lvl); else this.spawn(k, side === 'R' ? this.cam + W + 20 + Math.min(off, 40) : this.cam - 20 - Math.min(off, 40));
     }
-    if (this.lock) { this.lock.t += dt; if (!this.spawnQ.length && !this.enemies.some(e => e.alive) || this.lock.t > 45) { this.lock = null; if (!this.stageClock) { this.clock = 60; this.clockT = 0; } if (!this.bossStarted) { this.camMax = WORLD_W - W; this.goT = 2.6; Snd.ok && Snd.ok(); } } }
+    if (this.lock) { this.lock.t += dt; const gate = this.enemies.filter(e => e.alive && !e.air && e.x > this.cam - 4); if (!this.spawnQ.length && !gate.length || this.lock.t > LOCK_FAILSAFE) { console.info('[HS-LOCK] released at hero x=' + Math.round(h.x) + ' (' + (this.lock.t > LOCK_FAILSAFE ? 'failsafe ' + LOCK_FAILSAFE + 's, still alive: ' + gate.map(e => e.kind).join(',') : 'wave cleared') + ')'); this.lock = null; if (!this.stageClock) { this.clock = 60; this.clockT = 0; } if (!this.bossStarted) { this.camMax = WORLD_W - W; this.goT = 2.6; Snd.ok && Snd.ok(); } } }
     for (const e of this.enemies) e.update(dt, this);
     this.enemies = this.enemies.filter(e => (e.alive || e.deadT < 1.8) && e.x > this.cam - 120);
     this.boss.update(dt, this); this.updateRollers(dt);
@@ -4313,7 +4389,7 @@ SCENES.S11 = {
       this.bossStarted = true; this.camMin = this.camMax = ARENA_L; this.boss.x = WORLD_W - 140; this.boss.facing = -1; this.bossIntro = 1.2; this.clock = this.stageClock ? Math.max(this.clock, 90) : 60; this.clockT = 0; Banner.set('WARNING!', 1.2); Snd.boom && Snd.boom(); Voice.play('borai'); this.bossUI.on = true;   // intro never blocks the player
     }
     if (this.bossIntro > 0) { this.bossIntro -= dt; if (this.bossIntro <= 0) { this.bossIntro = 0; this.boss.activate(); } }
-    if (!this.finished && !(this.bossIntro > 0) && this.clock > 0) { this.clockT = (this.clockT || 0) + dt; if (this.clockT >= 1.6) { this.clockT -= 1.6; this.clock--; } }   // arcade timer, ~1.6 s a tick
+    if (!this.finished && !(this.bossIntro > 0) && this.clock > 0) { this.clockT = (this.clockT || 0) + dt; if (this.clockT >= 1.6) { this.clockT -= 1.6; this.clock--; } if (this.stageClock && this.clock <= 0 && !this.finished && !this.cont) { this.clock = 0; Banner.set('الوقت خلص!  TIME UP', 1.6); Snd.boom && Snd.boom(); for (const hh of this.heroes) if (hh.alive) { hh.hp = 0; hh.alive = false; hh.vy = -200; hh.vx = -hh.facing * 60; } } }   // arcade timer, ~1.6 s a tick
     if (this.bossStarted) Object.assign(this.bossUI, { hp: this.boss.hp, max: this.boss.max, phase: this.boss.tank === undefined ? this.boss.phase : this.boss.tank ? '1 · TANK' : '2 · ON FOOT', on: this.boss.alive });
     if (mouse.click && this.heroes.length === 1 && mouse.x >= ARMS_BOX.x && mouse.x <= ARMS_BOX.x + ARMS_BOX.w && mouse.y >= ARMS_BOX.y && mouse.y <= ARMS_BOX.y + ARMS_BOX.h + 8) { this.heroes[0].cycleWeapon(1); mouse.click = false; mouse.down = false; }   // tap the weapon slot to switch
     this._gdt = dt; GRADE.badge = Math.max(0, GRADE.badge - dt);
@@ -4594,8 +4670,8 @@ function drawNeoHUD(sc, h) {
   neoPanel(112, 2, 98, 31);
   txt('ARMS', 118, 4, { size: 9, bold: true, color: '#f4f6fb' }); txt('BOMB', 164, 4, { size: 9, bold: true, color: '#f4f6fb' });
   neoText(h.ammo === Infinity ? '∞' : String(h.ammo), 126, 14, 14, '#ffe27a', '#d9921f', 'center'); neoText(String(Math.max(0, h.charges || 0)), 180, 14, 14, '#ffe27a', '#d9921f', 'center');
-  const low2 = sc.clock <= 10 && Math.floor(performance.now() / 250) % 2;   // centre timer
-  neoText(String(Math.max(0, sc.clock == null ? 60 : sc.clock)).padStart(2, '0'), 240, -1, 30, low2 ? '#ff6a5a' : '#ffe14d', low2 ? '#c8201a' : '#ff8a1f', 'center');
+  const low2 = sc.clock <= (sc.stageClock ? 20 : 10) && Math.floor(performance.now() / 250) % 2;   // centre timer
+  neoText(String(Math.max(0, sc.clock == null ? 60 : sc.clock)).padStart(2, '0'), 240, 2, 22, low2 ? '#ff6a5a' : '#ffe14d', low2 ? '#c8201a' : '#ff8a1f', 'center');
   ctx.restore();
 }
 function drawSideHUD(sc) {
@@ -5210,6 +5286,7 @@ SCENES.S16 = Object.assign(Object.create(SCENES.S11), {
     for (const e of this.enemies) if (e.kind === 'moto') e.draw();
     for (const e of this.enemies) if (e.kind === 'heli' || e.kind === 'ufo') e.draw();
     this.drawProjectiles(SPR.sheet);
+    drawWaly(this);
     FX.draw();
     ctx.restore();
     drawSideHUD(this); drawCameoHUD(this); drawWali(this); drawCameo(this);
@@ -5274,6 +5351,7 @@ function endStage(sc, victory) {
   const members = sc.members.map(m => ({ name: m.name, nameEn: m.nameEn, region: m.region, alive: m.alive, hp: m.hp, maxHp: m.maxHp, ...m.stats }));
   const kills = members.reduce((a, m) => a + m.kills, 0), dmg = members.reduce((a, m) => a + m.dmg, 0);
   const r = { stageId: st.id, stageAr: st.ar, boss: st.boss, victory, time: sc.t, par: st.par, kills, dmg, hpRatio: squadHpRatio(sc), wali: Game.waliUsed, members };
+  if (sc.stageClock) r.clockLeft = Math.max(0, sc.clock);   // ticks left on the stage clock -> Time Bonus
   if (sc.truck) r.truck = sc.truck.hp / sc.truck.max;
   if (sc.rescued != null) { r.rescued = sc.rescued; r.hostages = sc.hostages.length; r.score = sc.score - (sc.lootPts || 0); }
   if (sc.lootTotal) r.loot = { got: sc.lootGot, total: sc.lootTotal, items: Object.assign({}, sc.loot), pts: sc.lootPts };
@@ -5384,12 +5462,12 @@ SCENES.MISSION_COMPLETE = {
   finish() { if (this.go) return; this.go = true; Snd.ok(); save(); if (this.nextSt && this.nextSt.play && Game.unlocked.includes(this.nextSt.id) && !Net.live) { Game.stageId = this.nextSt.id; if (Game.locked && Game.mode === 'solo') startStage(); else go('SQUAD'); } else go(this.nextSt ? 'MAP' : 'CREDITS'); },
   replay() { if (this.go || Net.live) return; this.go = true; Snd.ok(); Game.stageId = this.r.stageId; startStage(); },
   calcTally() {   // 16-bit tally: every line is points = count × value; total, rank and best score are derived here
-    const r = this.r, enemies = r.kills || 0, resc = r.rescued || 0, remain = Math.max(0, Math.floor((r.par || 0) - (r.time || 0)));
+    const r = this.r, enemies = r.kills || 0, resc = r.rescued || 0, remain = r.clockLeft != null ? r.clockLeft : Math.max(0, Math.floor((r.par || 0) - (r.time || 0))), tbMul = r.clockLeft != null ? 50 : 100;
     const rows = [
       { lab: 'ENEMY DEFEATED (الأعداء):', mid: String(enemies), mul: 'x100', pts: enemies * 100 },
       { lab: 'HOSTAGES RESCUED (الرهائن):', mid: r.hostages ? `${resc} / ${r.hostages}` : '—', mul: 'x2,000', pts: resc * 2000 },
       { lab: 'VEHICLE BONUS (التوكتوك):', mid: r.vehicle == null ? 'N/A' : r.vehicle ? 'INTACT' : 'LOST', mul: '', pts: r.vehicle ? 5000 : 0 },
-      { lab: 'TIME BONUS (الوقت):', mid: fmtT(remain), mul: '', pts: remain * 100 },
+      { lab: 'TIME BONUS (الوقت):', mid: r.clockLeft != null ? remain + ' TICKS' : fmtT(remain), mul: 'x' + tbMul, pts: remain * tbMul },
       { lab: 'BOSSKILL BONUS (' + ((STAGES.find(q => q.id === Game.stageId) || {}).boss || 'المارشال برعي') + '):', mid: r.victory ? 'DEFEATED' : '—', mul: '', pts: r.victory ? 15000 : 0 },
     ];
     const total = rows.reduce((a, q) => a + q.pts, 0), allSaved = !r.hostages || resc >= r.hostages;
@@ -6116,7 +6194,7 @@ function frame(now) {
       else if (scene.cameo) {
         if (pressed.Digit9 && !scene.cameo.used) cameoTrigger(scene, true);
         cameoTick(scene, rdt);
-        if (!scene.cameo.active) scene.update(rdt * timeScale);
+        scene.update(rdt * timeScale);
       } else {
         updateWali(scene, rdt);
         if (pressed.Digit9 && !scene.wali.used) triggerWali(scene);
