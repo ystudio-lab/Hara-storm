@@ -523,7 +523,11 @@ const STAGES = [
   { id: '1-6', ar: 'الطريق الدائري', en: 'RING ROAD CHASE', mission: 'RING ROAD', boss: 'المارشال برعي', pos: [374, 84], play: 'S16', par: 200, obj: 'CHASE THE MARSHAL / FINAL SHOWDOWN' },
   { id: '1-8', ar: 'قلعة صلاح الدين', en: 'SALADIN CITADEL', mission: 'SALADIN CITADEL', boss: 'الونش', pos: [417, 110], play: 'S11', par: 240, obj: 'STORM THE CITADEL / FINAL SHOWDOWN' },
 ];
+// ---- STAGE LOCK: only 1-1 is live. Every other stage keeps its data (`engine`) but has play = null -> shows COMING SOON on the map, can't be unlocked, deployed, loaded or routed to.
+const LIVE_STAGES = ['1-1'];
+STAGES.forEach(s => { if (!LIVE_STAGES.includes(s.id)) { s.engine = s.play; s.play = null; } });
 const stageById = id => STAGES.find(s => s.id === id);
+const isLive = id => LIVE_STAGES.includes(id);
 function nextPlayable(id) { const i = STAGES.findIndex(s => s.id === id); for (let j = i + 1; j < STAGES.length; j++) if (STAGES[j].play) return STAGES[j]; return null; }
 
 function buildStats(role, region) {
@@ -538,11 +542,12 @@ function buildStats(role, region) {
 const SAVE_KEY = 'harastorm_save_v1';
 const Game = { mode: 'solo', hero: 0, hero2: 1, stageId: '1-1', loadout: [0, 0, 0, 0, 0, 0, 0], unlocked: ['1-1'], completed: [], result: null, waliUsed: false };
 function loadSave() {
-  try { const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (d) { Game.unlocked = d.unlocked || ['1-1']; Game.completed = d.completed || []; if (Array.isArray(d.loadout) && d.loadout.length === 7) Game.loadout = d.loadout; if (d.hero >= 0 && d.hero < 7) Game.hero = d.hero; if (d.hero2 >= 0 && d.hero2 < 7) Game.hero2 = d.hero2; if (d.mode === 'coop') Game.mode = 'coop'; } } catch (_) { }
+  try { const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (d) { Game.unlocked = (d.unlocked || ['1-1']).filter(isLive); Game.completed = d.completed || []; if (Array.isArray(d.loadout) && d.loadout.length === 7) Game.loadout = d.loadout; if (d.hero >= 0 && d.hero < 7) Game.hero = d.hero; if (d.hero2 >= 0 && d.hero2 < 7) Game.hero2 = d.hero2; if (d.mode === 'coop') Game.mode = 'coop'; } } catch (_) { }
   STAGES.forEach(s => { if (s.play && !Game.unlocked.includes(s.id)) Game.unlocked.push(s.id); });
+  Game.unlocked = Game.unlocked.filter(isLive); Game.completed = Game.completed.filter(isLive); if (!isLive(Game.stageId)) Game.stageId = '1-1';
 }
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(Net.mine ? { unlocked: Game.unlocked, completed: Game.completed, loadout: Net.mine.loadout, hero: Net.mine.hero, hero2: Net.mine.hero2, mode: Net.mine.mode } : { unlocked: Game.unlocked, completed: Game.completed, loadout: Game.loadout, hero: Game.hero, hero2: Game.hero2, mode: Game.mode })); } catch (_) { } }
-function unlockNextStage() { const nx = stageById(nextIdOf(Game.stageId)); if (nx && !Game.unlocked.includes(nx.id)) Game.unlocked.push(nx.id); const n = nextPlayable(Game.stageId); if (!n) { save(); return null; } if (!Game.unlocked.includes(n.id)) Game.unlocked.push(n.id); save(); return n; }
+function unlockNextStage() { const nx = stageById(nextIdOf(Game.stageId)); if (nx && nx.play && !Game.unlocked.includes(nx.id)) Game.unlocked.push(nx.id); const n = nextPlayable(Game.stageId); if (!n) { save(); return null; } if (!Game.unlocked.includes(n.id)) Game.unlocked.push(n.id); save(); return n; }
 loadSave();
 
 // ---------------------------------------------------------------- procedural sprites
@@ -1122,6 +1127,14 @@ function artPatch(art, x, y, w, h, sx, sy) {
 }
 // a hero cutout, contained in a window and standing on its bottom edge
 function drawHeroCut(i, x, y, w, h, o = {}) {
+  const ck = CHR.ROLE[i];
+  if (ck && CHR.ready(ck)) {   // the 16-bit character atlas (same art as in the mission): idle loop, crisp half-step upscale, feet on the bottom edge
+    const k = Math.max(2, Math.floor(h / 38 * 2) / 2), im = CHR.img[ck], fi = Math.floor(performance.now() / 400) % 5;
+    ctx.save(); ctx.imageSmoothingEnabled = false; if (o.a != null) ctx.globalAlpha = o.a; if (o.dim) ctx.filter = `brightness(${o.dim})`;
+    const dw = Math.round(CHR.CW * k), dh = Math.round(CHR.CH * k);
+    ctx.drawImage(im, fi * CHR.CW, 0, CHR.CW, CHR.CH, Math.round(x + w / 2 - dw / 2 + (o.dx || 0)), Math.round(y + h - CHR.AY * k + (o.dy || 0) - 0), dw, dh);
+    ctx.restore(); return;
+  }
   const im = heroCut[i]; if (!im || !im.ok) { const art = heroCardArt(i, 0); if (art) ctx.drawImage(art, Math.round(x + w / 2 - art.width / 2), Math.round(y + h - art.height)); return; }
   const k = Math.min(w / im.naturalWidth, h / im.naturalHeight), dw = Math.round(im.naturalWidth * k), dh = Math.round(im.naturalHeight * k);
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; if (o.a != null) ctx.globalAlpha = o.a; if (o.dim) ctx.filter = `brightness(${o.dim})`;
@@ -1403,6 +1416,7 @@ SCENES.TITLE = {
       ctx.drawImage(art, 0, 0); hazePatch(art, 158, 24, 326, 152);   // the baked-in wordmark is replaced by the new ARKA logo
       ctx.save(); ctx.beginPath(); ctx.rect(98, 2, 268, 84); ctx.clip(); Sky.clouds(ctx, 0, 0.6, 4, 86); ctx.restore();
       drawLogo(240, 14, 232, this.t);
+      { const L = CHR.ROLE; L.forEach((k, j) => { if (!CHR.ready(k)) return; const x = 78 + j * 54, bob = Math.floor(this.t * 2.5 + j * 0.7) % 5; CHR.draw(k, 'idle', bob, x, 197 + (j % 2) * 2, j < 3 ? 1 : -1, {}); }); }   // the squad lines up on the street
     } else {
       const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#2b1220'); g.addColorStop(0.6, '#a6452a'); g.addColorStop(1, '#1a0d10');
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -1732,7 +1746,7 @@ function loadingImg(id) { return loadImgs[id] || (loadImgs[id] = optImg(`loading
 loadingImg('1-1'); loadingImg('1-2');
 const LOAD_ART = { '1-1': { bar: [154, 249, 172, 13] }, '1-2': { patch: [141, 239, 198, 26], bar: [145, 251, 190, 12], text: 240 } };
 SCENES.LOADING = {
-  enter() { this.t = 0; this.st = stageById(Game.stageId) || STAGES[0]; this.img = loadingImg(this.st.id); this.done = false; mouse.click = false; },
+  enter() { this.t = 0; if (!isLive(Game.stageId)) Game.stageId = '1-1'; this.st = stageById(Game.stageId) || STAGES[0]; this.img = loadingImg(this.st.id); this.done = false; mouse.click = false; },
   launch() { if (this.done) return; this.done = true; Snd.ok(); go(this.st.play); },
   update(dt) {
     this.t += dt;
@@ -1777,7 +1791,7 @@ SCENES.LOADING = {
     if (this.t >= LOAD_SKIP && Math.floor(this.t * 2.5) % 2 === 0) txt('SPACE / TAP ▶', W - 10, H - 14, { size: 7, align: 'right', color: '#ffe9a8' });
   },
 };
-function startStage() { Game.waliUsed = false; go('LOADING'); }
+function startStage() { if (!isLive(Game.stageId)) Game.stageId = '1-1'; Game.waliUsed = false; go('LOADING'); }
 
 // ---------------------------------------------------------------- STAGE 1-1 : مدخل الحارة — Metal Slug-style side-scrolling run & gun
 const GROUND = 250, GRAV = 980, WORLD_W = 2700, ARENA_L = 2220;
@@ -2062,9 +2076,26 @@ function nsArt() {
 }
 function nsApplyUI() {   // hero cards / big art / portraits used by the HUD, select screens and results
   const S = SPR.sheet, A = NS.art; if (!S || !A || NS.ui) return;
+  if (CHR.uiDone) { NS.ui = true; return; }
   for (let i = 0; i < A.hero.length; i++) { S.card[i] = A.card[i]; S.big[i] = A.big[i]; S.portrait[i] = A.portrait[i]; }
   NS.ui = true; for (const k in tintCache) delete tintCache[k];
 }
+function chrApplyUI() {   // HUD portraits, map/result cards from the character atlas (replaces the old sheet crops)
+  const S = SPR.sheet; if (!S || CHR.uiDone) return;
+  if (!CHR.ROLE.every(k => CHR.ready(k))) return;
+  CHR.ROLE.forEach((k, i) => {
+    const im = CHR.img[k], [c0, g0] = mk(CHR.CW, CHR.CH); g0.drawImage(im, 0, 0, CHR.CW, CHR.CH, 0, 0, CHR.CW, CHR.CH);
+    const d = g0.getImageData(0, 0, CHR.CW, CHR.CH).data; let x0 = 64, x1 = 0, y0 = 64, y1 = 0;
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (d[(y * 64 + x) * 4 + 3] > 40) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, sc = (hh, sy0, sh) => { const k2 = hh / sh, [c, g] = mk(Math.round(w * k2), Math.round(sh * k2)); g.imageSmoothingEnabled = false; g.drawImage(c0, x0, sy0, w, sh, 0, 0, c.width, c.height); return c; };
+    S.card[i] = sc(92, y0, h); S.big[i] = sc(62, y0, h);
+    const hh = Math.round(h * 0.36), hw = Math.min(w, Math.round(h * 0.42)), [pc, pg] = mk(hw, hh); pg.imageSmoothingEnabled = false;
+    pg.drawImage(c0, Math.round(x0 + w / 2 - hw / 2), y0, hw, hh, 0, 0, hw, hh);
+    const [pc2, pg2] = mk(Math.round(hw * 30 / hh), 30); pg2.imageSmoothingEnabled = false; pg2.drawImage(pc, 0, 0, pc2.width, 30); S.portrait[i] = pc2;
+  });
+  CHR.uiDone = true; for (const k in tintCache) delete tintCache[k];
+}
+const chrPoll = setInterval(() => { chrApplyUI(); if (CHR.uiDone) clearInterval(chrPoll); }, 80);
 const nsPoll = setInterval(() => { nsArt(); nsApplyUI(); if ((NS.art && NS.ui) || NS.failed) clearInterval(nsPoll); }, 60);
 
 // ---- drawing ---------------------------------------------------------------------------------------------------------
@@ -2108,6 +2139,7 @@ const CHR = {
     awad: { aim: 0, fire: 1, throw: [2, 4], mz: [19, -27], baked: true },
     sambo: { aim: 0, fire: 0, throw: [3, 4, 5], mz: [20, -26], baked: false },   // fire frame 1 has its flash on the wrong side of the rifle in the sheet -> engine flash instead
     hanna: { aim: 0, fire: 0, throw: [1, 2, 3, 4, 5], mz: [15, -24], baked: false },
+    marshal: { aim: 0, fire: 1, throw: [3, 4, 5], mz: [26, -35], baked: true },   // Marshal Borai on foot (final level only): 46px tall
     waly: { aim: 0, fire: 0, throw: [0, 1, 2, 3, 4, 5], mz: [17, -31], baked: false },   // Waly El-Niam: support / power + area-shockwave sheet (no gun, no club)
   },
   ROLE: ['shams', 'salama', 'shoma', 'abdo', 'geeidy', 'awad', 'sambo'],   // ROLES[0..6]: Shams · Salama · Shoma(slot 2) · Abdo · Ge'eidy-slot(vest brawler) · Awad · Sambo
@@ -2709,7 +2741,18 @@ class SideBoss {
     else if (this.moving) { o.dy = -Math.abs(Math.sin(t * 9)) * 2; o.rot = Math.sin(t * 9) * 0.04; if (Math.random() < 0.15) FX.add({ k: 'p', x: this.x - f * 6, y: this.y - 1, vx: -f * rnd(10, 36), vy: rnd(-26, -8), col: '#b9a982', d: 0.35 }); }
     else o.sy = 1 + Math.sin(t * 6) * 0.02;
     if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (['tele', 'summon', 'throw'].includes(this.bs) || this.state === 'windup') ctx.filter = 'brightness(1.3) sepia(0.5)';
-    nsDraw(fr, this.x, this.y, f, o);
+    {   // on-foot Marshal: CHR atlas states (idle / walk-dash / melee / throw-summon / hit / defeat)
+      let row = 'idle', i = t * 2.5;
+      if (!this.alive) { row = 'defeat'; i = Math.min(4, this.deadT * 7); }
+      else if (hit) { row = 'hit'; i = t * 10; }
+      else if (this.bs === 'throw') { row = 'fire'; i = this.bt < 0.4 ? 3 : 4; }
+      else if (this.bs === 'summon') { row = 'fire'; i = 5; }
+      else if (this.state === 'windup') { row = 'melee'; i = Math.min(3, this.st / 0.55 * 4); }
+      else if (this.state === 'recover') { row = 'melee'; i = 4 + (this.st > 0.2 ? 1 : 0); }
+      else if (this.bs === 'dash' || this.moving) { row = 'walk'; i = t * (this.bs === 'dash' ? 16 : 11); }
+      const oc = this.alive ? o : { a: o.a };   // atlas defeat row already lies down: no extra tilt
+      if (!CHR.draw('marshal', row, i, this.x, this.y, f, oc)) nsDraw(fr, this.x, this.y, f, o);
+    }
     ctx.filter = 'none';
     if (this.alive && this.active && this.bs === 'throw' && this.bt > 0.4) nsFlash(this.x + f * 24, this.y - 40, f, 0, 1.2);
     if (this.alive && !this.active) txt('المارشال برعي', this.x, this.y - 80, { size: 10, align: 'center', color: '#ff8059', bold: true });
@@ -5542,9 +5585,9 @@ SCENES.RESULT = {
     });
     if (rev(7)) {
       let msg = '';
-      if (r.victory) { const u = stageById(nextIdOf(r.stageId)); msg = u ? `UNLOCKED: ${u.id}  ${u.ar}` : 'CAIRO CLEARED!  القاهرة نضفت'; }
+      if (r.victory) { const u = stageById(nextIdOf(r.stageId)); msg = u && u.play ? `UNLOCKED: ${u.id}  ${u.ar}` : u ? 'مدخل الحارة اتنضف!  ALLEY CLEARED' : 'CAIRO CLEARED!  القاهرة نضفت'; }
       txt(msg, W / 2, 186, { size: 12, align: 'center', color: '#ffd24d', bold: true });
-      if (r.victory && this.next && this.next.id !== nextIdOf(r.stageId)) txt('1-2 → 1-5 قريباً', W / 2, 204, { size: 8, align: 'center', color: '#b39966' });
+      if (r.victory && !this.next) txt('باقي المراحل قريباً — COMING SOON', W / 2, 204, { size: 8, align: 'center', color: '#b39966' });
     }
     if (this.t > 1.2) uiDraw();
   },
@@ -5878,7 +5921,7 @@ const Net = {
   },
   follow(m) {
     Lobby.open = false;
-    Game.stageId = m.stageId || Game.stageId; Game.mode = 'coop';
+    Game.stageId = isLive(m.stageId) ? m.stageId : '1-1'; Game.mode = 'coop';
     if (m.name === 'SQUAD') Game.hero = m.hero; else if (m.hero != null) { Game.hero = m.hero; Game.hero2 = m.hero2; }
     if (m.result) Game.result = m.result;
     this.force = true; fadeTo = null; fade = 0; setScene(m.name); this.force = false;
@@ -6342,7 +6385,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.HS = { StrafePlane, WarVehicle, AlleyBeast, WAR, PRE, Assets, PIN, pinSpr, Settings, SettingsUI, Sky, uiCache, openSettings, nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
+window.HS = { SideBoss, StrafePlane, WarVehicle, AlleyBeast, WAR, PRE, Assets, PIN, pinSpr, Settings, SettingsUI, Sky, uiCache, openSettings, nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
 })();
 </script>
 </body>
