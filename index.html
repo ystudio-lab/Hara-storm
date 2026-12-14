@@ -817,6 +817,7 @@ const FX = {
   ring(x, y, r, col, d = 0.35) { this.add({ k: 'ring', x, y, r, col, d }); },
   boom(x, y, r) { this.add({ k: 'boom', x, y, r, d: 0.35 }); for (let i = 0; i < 8; i++) this.add({ k: 'p', x, y: y - 6, vx: rnd(-60, 60), vy: rnd(-90, -20), col: pick(['#ff9926', '#ffd24d', '#595959']), d: rnd(0.3, 0.6) }); Snd.boom(); },
   spark(x, y, col = '#ffffa0') { this.add({ k: 'spark', x, y, col, d: 0.12 }); },
+  xs(x, y, seq, d = 0.8, s = 1) { this.add({ k: 'xs', x, y, seq, d, s }); },   // sprite explosion from the 1940s atlas: frames play in order, feet-anchored at (x, y)
   text(x, y, s, col = '#ffd24d', size = 8) { this.add({ k: 'text', x, y, s, col, size, d: 0.8 }); },
   beam(x, y) { this.add({ k: 'beam', x, y, d: 0.3 }); },
   slash(x, y, f, r) { this.add({ k: 'slash', x, y, f, r, d: 0.15 }); },
@@ -838,6 +839,7 @@ const FX = {
           ctx.fillStyle = '#ff8c1a'; ctx.beginPath(); ctx.ellipse(o.x, o.y - 4, r, r * DEPTH, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.ellipse(o.x, o.y - 4, r * 0.55, r * 0.55 * DEPTH, 0, 0, Math.PI * 2); ctx.fill(); break;
         }
+        case 'xs': { const n = o.seq.length, i = Math.min(n - 1, Math.floor(o.t / o.d * n)); WAR.draw('war', o.seq[i], o.x, o.y, 1, { sx: o.s, sy: o.s, a: clamp((1 - o.t / o.d) * 2.4, 0, 1) }); break; }
         case 'p': R(ctx, o.x, o.y, 2, 2, o.col); break;
         case 'spark': R(ctx, o.x - 1, o.y - 1, 3, 3, o.col); break;
         case 'text': txt(o.s, o.x, o.y, { size: o.size, color: o.col, align: 'center' }); break;
@@ -2429,92 +2431,147 @@ class SideEnemy {
   }
 }
 
-// ---- 1940s British-style aircraft (Stage 1-1 zones 2-3): a recon monoplane that rakes the street, and a heavier light bomber that also drops small bombs. Shoot them down for score; wrecks crash with an explosion.
+// ---- 1940s vehicle / aircraft / explosion / wreck atlas (assets/sprites/war.png) and the «وحش الحارة» boss atlas (assets/sprites/beast.png).
+// Each frame = [x, y, w, h, anchorX, anchorY] (already scaled to game pixels; anchor = wheels / ground contact). The art faces RIGHT -> facing -1 mirrors it.
+const WAR = {
+  war: { img: optImg('assets/sprites/war.png'), r: {"car0":[0,0,80,40,40.8,39],"car1":[82,0,84,40,45.3,39],"car2":[168,0,89,40,50.1,39],"car3":[259,0,86,40,47.4,39],"truck0":[347,0,95,47,49.9,46],"truck1":[444,0,95,47,49.5,46],"truck2":[541,0,96,47,50.0,46],"truck3":[0,49,101,47,54.7,46],"tank0":[103,49,90,48,44.1,47],"tank1":[195,49,90,48,43.9,47],"tank2":[287,49,125,48,56.1,47],"tank3":[414,49,123,54,62.3,53],"plane0":[539,49,71,28,35.6,27],"plane1":[612,49,71,28,35.6,27],"plane2":[0,105,93,26,35.2,25],"plane3":[95,105,75,39,39.6,38],"plane4":[172,105,67,36,34.0,35],"ex0":[241,105,47,47,23.5,46],"ex1":[290,105,62,51,31.0,50],"ex2":[354,105,56,61,28.0,60],"ex3":[412,105,48,54,24.0,53],"ex4":[462,105,67,62,33.5,61],"ex5":[531,105,70,57,35.0,56],"wr0":[603,105,75,51,37.5,50],"wr1":[0,169,93,47,46.5,46],"wr2":[95,169,94,53,47.0,52],"wr3":[191,169,77,48,38.5,47],"wr4":[270,169,64,42,32.0,41],"wr5":[336,169,56,42,28.0,41]} },
+  beast: { img: optImg('assets/sprites/beast.png'), r: {"intact":[0,0,153,82,74.7,81],"atk0":[155,0,158,78,69.9,77],"atk1":[315,0,155,78,81.6,77],"atk2":[472,0,144,79,69.9,78],"atk3":[0,84,152,78,76.4,77],"dmg0":[154,84,144,80,71.0,79],"dmg1":[300,84,152,78,77.8,77],"dmg2":[454,84,143,77,69.8,76],"exp0":[0,166,142,81,68.2,80],"exp1":[144,166,144,78,69.6,77],"exp2":[290,166,143,82,70.0,81],"exp3":[435,166,149,65,75.0,64],"d_barrel":[586,166,20,24,10.0,23],"d_planks":[608,166,40,21,20.0,20],"d_sand":[650,166,39,21,19.5,20],"d_plate":[0,250,20,22,10.0,21],"d_ladder":[22,250,21,29,10.5,28],"d_wheel1":[45,250,16,16,8.0,15],"d_wheel2":[63,250,15,16,7.5,15],"d_sold1":[80,250,21,22,10.5,21],"d_sold2":[103,250,20,24,10.0,23],"d_smoke1":[125,250,16,22,8.0,21],"d_smoke2":[143,250,21,18,10.5,17],"d_scrap":[166,250,18,13,9.0,12]} },
+  ready(s) { return !!(this[s] && this[s].img.ok); },
+  draw(s, k, x, y, facing = 1, o = {}) {
+    const A = this[s], r = A.r[k]; if (!A.img.ok || !r) return false;
+    ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(x + (o.dx || 0)), Math.round(y + (o.dy || 0)));
+    if (o.rot) { const pv = o.piv || 0; ctx.translate(0, -pv); ctx.rotate(o.rot); ctx.translate(0, pv); }
+    ctx.scale((facing < 0 ? -1 : 1) * (o.sx || 1), o.sy || 1);
+    if (o.a != null) ctx.globalAlpha *= clamp(o.a, 0, 1);
+    if (o.flash) ctx.filter = 'brightness(3)'; else if (o.filter) ctx.filter = o.filter;
+    ctx.drawImage(A.img, r[0], r[1], r[2], r[3], -r[4], -r[5], r[2], r[3]);
+    ctx.restore(); return true;
+  },
+};
+// ---- 1940s propeller aircraft (Stage 1-1). A quick FLY-BY rakes the street once; a RAID plane loiters over the combat zone for a sustained attack window of several passes.
+// Every pass is telegraphed on the ground first (red strafe lane / bomb-drop rings) while the plane banks round off-screen; after the last pass it banks away. Shoot it down -> crash + wreck.
+// Art: war.png plane0-1 cruise, plane2 guns firing, plane3 bomb release, plane4 banked turn (faces right). No sci-fi, no UFOs.
+const AIR = { raidSpd: 168, alt: 56, warn: 1.5, lane: 104, bombFall: 0.72 };
 class StrafePlane {
-  constructor(sc, dir, bomber = false) { Object.assign(this, { dir, bomber, team: 1, alive: true, hp: bomber ? 110 : 70, max: bomber ? 110 : 70, kind: 'plane', air: true, t: 0, deadT: 0, flash: 0, cd: 0.7, burst: 0, bcd: 0, bombs: 0, bombCd: 0.4, vy: 0, onGround: false, y: (bomber ? 40 : 52) + rnd(0, 14), x: dir < 0 ? sc.cam + W + 60 : sc.cam - 60, vx: dir * (bomber ? 105 : 150) }); this.sc = sc; }
-  box() { const k = this.bomber ? 1.25 : 1; return { x: this.x - 30 * k, y: this.y - 12 * k, w: 60 * k, h: 24 * k }; }
-  takeDamage(a) { if (!this.alive) return; this.hp -= a; this.flash = 0.06; if (this.hp <= 0) { this.alive = false; this.deadT = 0; this.vy = -20; FX.boom(this.x, this.y, 18); Snd.boom && Snd.boom(); const pt = this.bomber ? 600 : 400; this.sc.score += pt; FX.text(this.x, this.y - 22, 'طيارة وقعت! +' + pt, '#ffd24d'); } }
+  constructor(sc, dir, bomber = false, raid = null) {
+    const hp = raid ? 150 : bomber ? 110 : 70;
+    Object.assign(this, { dir, bomber, raid: !!raid, plan: raid ? raid.slice() : [], team: 1, alive: true, hp, max: hp, kind: 'plane', air: true, t: 0, deadT: 0, flash: 0, cd: 0.7, burst: 0, bcd: 0, bombCd: 0.4, vy: 0, y: (raid ? AIR.alt : bomber ? 44 : 52) + rnd(0, 10), x: dir < 0 ? sc.cam + W + 60 : sc.cam - 60, vx: dir * (raid ? AIR.raidSpd : bomber ? 105 : 150), rs: raid ? 'turn' : 'run', rt: 0, pass: 0, tele: null, bank: 0, fireF: 0, dropF: 0 });
+    this.sc = sc; this.baseY = this.y; if (this.raid) this.arm(sc);
+  }
+  box() { return { x: this.x - 32, y: this.y - 13, w: 64, h: 26 }; }
+  takeDamage(a) { if (!this.alive) return; this.hp -= a; this.flash = 0.06; if (this.hp <= 0) { this.alive = false; this.deadT = 0; this.vy = -20; this.tele = null; FX.boom(this.x, this.y, 18); Snd.boom && Snd.boom(); const pt = this.raid ? 900 : this.bomber ? 600 : 400; this.sc.score += pt; FX.text(this.x, this.y - 22, 'طيارة وقعت! +' + pt, '#ffd24d'); } }
   stunFor() { } slowFor() { } knock() { }
+  // telegraph the next pass: a red strafe lane, or 3 bomb-drop rings, computed around where the squad stands NOW
+  arm(sc) {
+    const type = this.plan[this.pass]; if (!type) return; const h = sc.nearestHero(sc.cam + W / 2), c = clamp(h.x, sc.cam + 120, sc.cam + W - 120);
+    if (type === 'strafe') this.tele = { type, dir: this.dir, a: c - AIR.lane, b: c + AIR.lane, t: 0 };
+    else this.tele = { type, dir: this.dir, t: 0, zs: [-1, 0, 1].map(i => ({ x: clamp(c + i * 54 + rnd(-8, 8), sc.cam + 40, sc.cam + W - 40), dropped: false, at: 0 })) };
+    Banner.set(type === 'bomb' ? 'قصف جاي — ابعد عن الدواير الحمرا!' : 'رشاش من فوق — اخرج من الحارة الحمرا!', 1.3); Snd.tone && Snd.tone(620, 0.16, 'square', 0.04, 0);
+  }
+  endPass(sc) { this.pass++; if (this.tele) { this.tele.over = this.tele.type === 'strafe'; } if (this.pass >= this.plan.length) { this.rs = 'leave'; this.bank = 99; Banner.set('الطيارة انسحبت!', 1.1); } else this.rs = 'exit'; }
+  updateRaid(dt, sc) {
+    const cam = sc.cam, d = this.dir, spd = AIR.raidSpd, tl = this.tele;
+    if (this.rs === 'turn') { this.rt += dt; this.x = d > 0 ? cam - 70 : cam + W + 70; if (this.rt >= AIR.warn) { this.rs = 'run'; this.bank = 0.5; this.vx = d * spd; this.cd = 0; } return; }
+    if (this.rs === 'leave') { this.x += this.vx * dt * 1.15; this.y -= 30 * dt; if ((d < 0 && this.x < cam - 90) || (d > 0 && this.x > cam + W + 90)) { this.alive = false; this.deadT = 9; } return; }
+    this.x += this.vx * dt; this.y = this.baseY + Math.sin(this.t * 2.6) * 3;
+    if (this.rs === 'exit') { if ((d < 0 && this.x < cam - 60) || (d > 0 && this.x > cam + W + 60)) { this.rs = 'turn'; this.rt = 0; this.dir = -d; this.vx = this.dir * spd; this.arm(sc); } return; }
+    const onScr = this.x > cam + 6 && this.x < cam + W - 6;
+    if (tl && tl.type === 'strafe') {
+      const inLane = d > 0 ? this.x > tl.a - 26 && this.x < tl.b : this.x < tl.b + 26 && this.x > tl.a;
+      if (inLane && onScr) { this.fireF = 0.1; this.bcd -= dt; if (this.bcd <= 0) { this.bcd = 0.085; const tx = clamp(this.x + d * 52 + rnd(-8, 8), tl.a, tl.b), ty = GROUND - rnd(2, 16), tt = 0.42, bx = this.x + d * 14, by = this.y + 6; sc.bullets.push({ x: bx, y: by, vx: (tx - bx) / tt, vy: (ty - by) / tt, dmg: 5, life: tt, team: 1, pierce: 1, col: '#ffb347', hit: [] }); if (Math.random() < 0.5) sc.timers.push({ t: tt, fn: () => FX.add({ k: 'p', x: tx, y: GROUND - 2, vx: rnd(-40, 40), vy: rnd(-70, -25), col: '#c9b790', d: 0.35 }) }); Snd.eshot && Snd.eshot(); } }
+      if (d > 0 ? this.x > tl.b + 12 : this.x < tl.a - 12) this.endPass(sc);
+    } else if (tl && tl.type === 'bomb') {
+      for (const z of tl.zs) if (!z.dropped && (z.x - this.x) * d > 0 && (z.x - this.x) * d <= spd * AIR.bombFall) {   // release so the bomb lands exactly in the ring
+        const px = this.x, py = this.y + 10, tt = AIR.bombFall; sc.enemyLobs.push({ x: px, y: py, vx: (z.x - px) / tt, vy: -(0.5 * GRAV * tt) + (GROUND - 6 - py) / tt, t: 0, kind: 'bomb' });
+        z.dropped = true; z.at = tl.t; this.dropF = 0.4; Snd.tone && Snd.tone(420, 0.12, 'triangle', 0.04, -240);
+      }
+      if (tl.zs.every(z => z.dropped) && (this.x - tl.zs[tl.zs.length - 1].x) * d > 36 || tl.zs.every(z => z.dropped) && !onScr) this.endPass(sc);
+    } else this.endPass(sc);
+    if (this.rs === 'run' && ((d < 0 && this.x < cam - 70) || (d > 0 && this.x > cam + W + 70))) this.endPass(sc);
+  }
   update(dt, sc) {
-    this.t += dt; this.flash = Math.max(0, this.flash - dt);
-    if (!this.alive) { this.deadT += dt; this.vy += 520 * dt; this.y = Math.min(GROUND - 10, this.y + this.vy * dt); this.x += this.vx * 0.45 * dt; if (Math.random() < dt * 20) FX.add({ k: 'p', x: this.x, y: this.y, vx: rnd(-20, 20), vy: rnd(-40, -10), col: pick(['#333', '#ff9926', '#666']), d: 0.5 }); if (this.y >= GROUND - 10 && !this.hit) { this.hit = true; FX.boom(this.x, GROUND - 10, 20); sc.shake = Math.max(sc.shake, 5); for (const h of sc.heroes) if (h.alive && Math.abs(h.x - this.x) < 34) h.takeDamage(14, 1); } return; }
+    this.t += dt; this.flash = Math.max(0, this.flash - dt); this.fireF = Math.max(0, this.fireF - dt); this.dropF = Math.max(0, this.dropF - dt); this.bank = Math.max(0, this.bank - dt); if (this.tele) this.tele.t += dt;
+    if (!this.alive) {
+      this.deadT += dt; this.vy += 520 * dt; this.y = Math.min(GROUND - 10, this.y + this.vy * dt); this.x += this.vx * 0.45 * dt; if (Math.random() < dt * 20) FX.add({ k: 'p', x: this.x, y: this.y, vx: rnd(-20, 20), vy: rnd(-40, -10), col: pick(['#333', '#ff9926', '#666']), d: 0.5 });
+      if (this.y >= GROUND - 10 && !this.hit) { this.hit = true; sc.startle && sc.startle(this.x, 240); FX.xs(this.x, GROUND, ['ex1', 'ex2', 'ex2', 'ex5'], 1.0, 1); sc.shake = Math.max(sc.shake, 5); for (const h of sc.heroes) if (h.alive && Math.abs(h.x - this.x) < 34) h.takeDamage(14, 1); sc.addWreck && sc.addWreck({ k: 'wr3', x: this.x, f: this.dir < 0 ? -1 : 1, t: 0 }); }
+      return;
+    }
+    if (this.raid) { this.updateRaid(dt, sc); return; }
     this.x += this.vx * dt; this.y += Math.sin(this.t * 3) * 6 * dt;
     const onScr = this.x > sc.cam + 24 && this.x < sc.cam + W - 24;
     if (this.burst <= 0) { this.cd -= dt; if (this.cd <= 0 && onScr) { this.burst = 3; this.bcd = 0; this.cd = 1.7; } }
-    if (this.burst > 0) { this.bcd -= dt; if (this.bcd <= 0) { this.bcd = 0.13; this.burst--; const h = sc.nearestHero(this.x), a = Math.atan2(h.y - 16 - this.y, h.x - this.x + this.dir * 40); sc.bullets.push({ x: this.x, y: this.y + 8, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, dmg: 8, life: 2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); Snd.eshot && Snd.eshot(); } }
-    if (this.bomber && onScr) { this.bombCd -= dt; if (this.bombCd <= 0) { this.bombCd = 0.55; sc.enemyLobs.push({ x: this.x, y: this.y + 12, vx: this.vx * 0.8, vy: 10, t: 0, kind: 'grenade' }); Snd.tone && Snd.tone(420, 0.12, 'triangle', 0.04, -240); } }
+    if (this.burst > 0) { this.fireF = 0.1; this.bcd -= dt; if (this.bcd <= 0) { this.bcd = 0.13; this.burst--; const h = sc.nearestHero(this.x), a = Math.atan2(h.y - 16 - this.y, h.x - this.x + this.dir * 40); sc.bullets.push({ x: this.x, y: this.y + 8, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, dmg: 8, life: 2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); Snd.eshot && Snd.eshot(); } }
+    if (this.bomber && onScr) { this.bombCd -= dt; if (this.bombCd <= 0) { this.bombCd = 0.75; this.dropF = 0.35; sc.enemyLobs.push({ x: this.x, y: this.y + 12, vx: this.vx * 0.9, vy: 10, t: 0, kind: 'bomb' }); Snd.tone && Snd.tone(420, 0.12, 'triangle', 0.04, -240); } }
     if ((this.dir < 0 && this.x < sc.cam - 70) || (this.dir > 0 && this.x > sc.cam + W + 70)) { this.alive = false; this.deadT = 9; }
   }
+  // ground telegraph (drawn under the entities): strafe lane / bomb rings
+  drawTele() {
+    const tl = this.tele; if (!tl || tl.over) return; const t = tl.t, blink = Math.floor(t * 8) % 2;
+    if (tl.type === 'strafe') {
+      const a = tl.a, b = tl.b, dd = tl.dir; ctx.save(); ctx.fillStyle = `rgba(220,40,30,${0.15 + 0.1 * blink})`; ctx.fillRect(Math.round(a), GROUND - 5, Math.round(b - a), 8);
+      ctx.fillStyle = `rgba(255,96,64,${0.55 + 0.3 * blink})`; ctx.fillRect(Math.round(a), GROUND - 5, Math.round(b - a), 1); ctx.fillRect(Math.round(a), GROUND + 2, Math.round(b - a), 1);
+      const off = (t * 46) % 18; for (let x = a + 6; x < b - 6; x += 18) { const cx = Math.round(x + (dd > 0 ? off : -off)); if (cx < a + 3 || cx > b - 3) continue; pxPoly(ctx, [[cx - dd * 3, GROUND - 4], [cx + dd * 2, GROUND - 1], [cx - dd * 3, GROUND + 2]], '#ff6a4a'); }
+      txt('!', a, GROUND - 22, { size: 10, color: blink ? '#ff5a3c' : '#ffd0a0', align: 'center' }); txt('!', b, GROUND - 22, { size: 10, color: blink ? '#ff5a3c' : '#ffd0a0', align: 'center' }); ctx.restore();
+    } else {
+      for (const z of tl.zs) {
+        const fall = z.dropped ? clamp((t - z.at) / AIR.bombFall, 0, 1) : 0; if (z.dropped && fall >= 1) continue;
+        ctx.save(); ctx.fillStyle = `rgba(255,60,30,${0.1 + 0.12 * fall + 0.06 * blink})`; ctx.beginPath(); ctx.ellipse(z.x, GROUND - 2, 36, 36 * DEPTH, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        ringPath(z.x, GROUND - 2, 36, blink ? '#ff4a2a' : '#ffd0a0'); ringPath(z.x, GROUND - 2, 36 * (0.2 + 0.8 * (1 - fall)), '#ff7a3a');
+        if (!z.dropped) txt('!', z.x, GROUND - 24, { size: 10, color: blink ? '#ff5a3c' : '#ffd0a0', align: 'center' });
+      }
+    }
+  }
   draw() {
-    const x = Math.round(this.x), y = Math.round(this.y), k = this.bomber ? 1.25 : 1, f = -this.dir, tt = this.t;   // nose points the way it flies
-    if (this.alive) shadowOval(x, GROUND, 14 * k, 2);
-    ctx.save(); ctx.translate(x, y); ctx.scale(f * k, k); if (!this.alive) ctx.rotate(Math.min(0.9, this.deadT * 1.2) * f * -1 * 0.8);
-    if (this.flash > 0) ctx.filter = 'brightness(3)';
-    const bd = this.bomber ? '#4b5232' : '#6b7a45', bd2 = this.bomber ? '#363c24' : '#53603a', dark = !this.alive;
-    R(ctx, -26, -2, 50, 8, dark ? '#2a2a26' : bd); R(ctx, -26, 4, 50, 2, bd2); R(ctx, -30, -5, 6, 4, bd2); R(ctx, -33, -9, 4, 8, bd);   // fuselage + tail fin
-    R(ctx, -34, -2, 10, 2, bd2); R(ctx, 24, -1, 5, 6, '#3a3a36');   // tailplane, engine cowling
-    R(ctx, -8, -10, 22, 3, dark ? '#2a2a26' : '#7e8a52'); R(ctx, -8, -7, 22, 1, bd2); R(ctx, -4, -8, 2, 6, '#2a2a26'); R(ctx, 8, -8, 2, 6, '#2a2a26');   // high wing + struts
-    R(ctx, 2, -6, 10, 4, '#9fc6d8'); R(ctx, 2, -6, 10, 1, '#cfe6ef');   // canopy
-    ctx.fillStyle = '#c7bfa8'; ctx.fillRect(-18, 0, 1, 1); if (!dark) { disc(ctx, 14, 1, 3, '#1b4a8a'); disc(ctx, 14, 1, 2, '#f2f2f2'); disc(ctx, 14, 1, 1, '#c0392b'); }   // RAF-style roundel
-    R(ctx, 8, 6, 2, 5, '#2a2a26'); disc(ctx, 9, 12, 2.5, '#1a1a1a');   // fixed undercarriage
-    if (this.bomber) { R(ctx, -14, 7, 4, 3, '#222'); R(ctx, -6, 7, 4, 3, '#222'); }   // bomb racks
-    if (this.alive) { const b = Math.floor(tt * 40) % 2; R(ctx, 29, b ? -5 : -1, 1, b ? 10 : 2, 'rgba(230,230,220,0.7)'); }   // spinning prop blur
-    ctx.restore(); ctx.filter = 'none';
+    if (!this.alive && this.hit) return; if (this.raid && this.rs === 'turn') return;
+    const x = Math.round(this.x), y = Math.round(this.y), d = this.dir;
+    let key = 'plane' + (Math.floor(this.t * 14) % 2);
+    if (!this.alive || this.rs === 'leave' || this.bank > 0) key = 'plane4'; else if (this.dropF > 0) key = 'plane3'; else if (this.fireF > 0) key = 'plane2';
+    if (this.alive) shadowOval(x, GROUND, 13, 2);
+    const o = { flash: this.flash > 0 }; if (!this.alive) { o.rot = Math.min(0.9, this.deadT * 1.2) * d * 0.9; o.piv = 10; o.filter = 'brightness(0.55)'; } else if (this.rs === 'leave') o.rot = -d * 0.12;
+    if (!WAR.draw('war', key, x, y + 13, d, o)) R(ctx, x - 30, y - 6, 60, 12, '#6b7a45');
+    if (this.alive && this.raid && this.hp < this.max) { R(ctx, x - 14, y - 24, 28, 3, '#1a1410'); R(ctx, x - 13, y - 23, Math.round(26 * clamp(this.hp / this.max, 0, 1)), 1, '#e0a030'); }
   }
 }
-// ---- 1940s armoured vehicles that roll in between infantry waves: scout car (MG), troop truck (unloads soldiers), tank (cannon). Destructible HP, explosions, burning wrecks.
-const VEH_KINDS = { scout: { hp: 120, w: 46, h: 20, spd: 70, stop: 0.64, pts: 500 }, truck: { hp: 180, w: 58, h: 27, spd: 60, stop: 0.72, pts: 600 }, tank: { hp: 320, w: 66, h: 32, spd: 42, stop: 0.74, pts: 900 } };
+// ---- 1940s armoured vehicles that roll in between infantry waves: scout car (MG), troop truck (unloads soldiers), light tank (cannon). Destructible HP -> sprite explosion -> persistent wreck.
+const VEH_KINDS = { scout: { hp: 120, w: 76, h: 36, spd: 70, stop: 0.64, pts: 500 }, truck: { hp: 180, w: 88, h: 42, spd: 60, stop: 0.72, pts: 600 }, tank: { hp: 320, w: 86, h: 42, spd: 42, stop: 0.74, pts: 900 } };
+const VEH_WRECK = { scout: 'wr0', truck: 'wr1', tank: 'wr2' };
 class WarVehicle {
-  constructor(sc, kind) { const D = VEH_KINDS[kind]; Object.assign(this, { kind, D, team: 1, alive: true, hp: D.hp, max: D.hp, t: 0, deadT: 0, flash: 0, x: sc.cam + W + D.w, y: GROUND, vx: 0, onGround: true, state: 'drive', st: 0, cd: 1.3, burst: 0, bcd: 0, unload: 0, vh: true, boomT: 0 }); this.sc = sc; }
+  constructor(sc, kind) { const D = VEH_KINDS[kind]; Object.assign(this, { kind, D, team: 1, alive: true, hp: D.hp, max: D.hp, t: 0, deadT: 0, flash: 0, x: sc.cam + W + D.w, y: GROUND, vx: 0, onGround: true, state: 'drive', st: 0, cd: 1.3, burst: 0, bcd: 0, unload: 0, vh: true, boomT: 0, fireT: 0 }); this.sc = sc; }
   box() { return { x: this.x - this.D.w / 2, y: this.y - this.D.h, w: this.D.w, h: this.D.h }; }
   takeDamage(a, team, sx, sy, blast) { if (!this.alive) return; this.hp -= a * (this.kind === 'tank' && !blast ? 0.8 : 1); this.flash = 0.06; if (this.hp <= 0) this.die(); }
   die() {
-    this.alive = false; this.deadT = 0; const sc = this.sc; sc.score += this.D.pts; sc.shake = Math.max(sc.shake, 7); Snd.boom && Snd.boom();
-    FX.boom(this.x, this.y - 14, 26); FX.boom(this.x - 16, this.y - 8, 16); FX.boom(this.x + 16, this.y - 20, 16); FX.text(this.x, this.y - 44, 'اتفجّرت! +' + this.D.pts, '#ffd24d');
-    for (let i = 0; i < 18; i++) FX.add({ k: 'p', x: this.x + rnd(-24, 24), y: this.y - rnd(4, 24), vx: rnd(-130, 130), vy: rnd(-200, -40), col: pick(['#5a5a50', '#3a3a34', '#ff9926', '#8a8f94']), d: 0.9 });
-    for (const h of sc.heroes) if (h.alive && Math.abs(h.x - this.x) < 44 && h.y > this.y - 30) h.takeDamage(16, 1);
+    this.alive = false; this.deadT = 0; const sc = this.sc, big = this.kind === 'tank' ? 1.3 : 1.05; sc.startle && sc.startle(this.x, 220); sc.score += this.D.pts; sc.shake = Math.max(sc.shake, 7); Snd.boom && Snd.boom();
+    FX.xs(this.x, this.y + 2, ['ex1', 'ex2', 'ex2', 'ex5'], 1.1, big); FX.xs(this.x - 22, this.y + 1, ['ex0', 'ex3', 'ex4'], 0.75, 0.8); FX.xs(this.x + 24, this.y + 1, ['ex0', 'ex4', 'ex5'], 0.8, 0.85); FX.text(this.x, this.y - 54, 'اتفجّرت! +' + this.D.pts, '#ffd24d');
+    for (let i = 0; i < 14; i++) FX.add({ k: 'p', x: this.x + rnd(-24, 24), y: this.y - rnd(4, 24), vx: rnd(-130, 130), vy: rnd(-200, -40), col: pick(['#5a5a50', '#3a3a34', '#ff9926', '#8a8f94']), d: 0.9 });
+    const f = this.state === 'leave' ? 1 : -1; sc.addWreck && sc.addWreck({ k: VEH_WRECK[this.kind], x: this.x, f, t: 0 });
+    if (this.kind === 'tank') sc.addWreck && sc.addWreck({ k: 'wr4', x: this.x + 44, f: 1, t: 0 }); else if (this.kind === 'scout') sc.addWreck && sc.addWreck({ k: 'wr5', x: this.x - 42, f: 1, t: 0 });
+    for (const h of sc.heroes) if (h.alive && Math.abs(h.x - this.x) < 52 && h.y > this.y - 30) h.takeDamage(16, 1);
     if (this.kind === 'truck' && this.unload < 3) for (let i = this.unload; i < 3; i++) sc.spawnAt('thug', this.x + (i - 1) * 14, GROUND - 24);
   }
   stunFor() { } slowFor() { } knock() { }
   update(dt, sc) {
-    this.t += dt; this.flash = Math.max(0, this.flash - dt);
-    if (!this.alive) { this.deadT += dt; if (this.deadT < 1.4 && Math.random() < dt * 10) FX.boom(this.x + rnd(-22, 22), this.y - rnd(6, 24), 9); if (Math.random() < dt * 16) FX.add({ k: 'p', x: this.x + rnd(-18, 18), y: this.y - 20, vx: rnd(-10, 10), vy: rnd(-60, -25), col: pick(['#222', '#444', '#ff7a1a']), d: 0.7 }); return; }
+    this.t += dt; this.flash = Math.max(0, this.flash - dt); this.fireT = Math.max(0, this.fireT - dt);
+    if (!this.alive) { this.deadT += dt; return; }
     const h = sc.nearestHero(this.x), stopX = sc.cam + W * this.D.stop; this.st += dt;
     if (this.hp < this.max * 0.45 && Math.random() < dt * 8) FX.add({ k: 'p', x: this.x + rnd(-14, 14), y: this.y - this.D.h, vx: rnd(-8, 8), vy: rnd(-50, -20), col: '#333', d: 0.8 });
     if (this.state === 'drive') { this.vx = -this.D.spd; this.x += this.vx * dt; if (this.x <= stopX) { this.state = 'hold'; this.vx = 0; this.st = 0; } }
     else if (this.state === 'leave') { this.vx = this.D.spd * 1.3; this.x += this.vx * dt; if (this.x > sc.cam + W + 80) { this.alive = false; this.deadT = 9; } }
     else {
       this.x = Math.min(this.x, sc.cam + W - this.D.w / 2 - 6);
-      if (this.kind === 'truck') { if (this.unload < 3 && this.st > 0.5 + this.unload * 0.55) { this.unload++; sc.spawnAt('thug', this.x - 30 - this.unload * 6, GROUND - 6); FX.text(this.x - 20, this.y - 34, 'نزّلوا الجنود!', '#ff8059'); } else if (this.unload >= 3 && this.st > 2.6) { this.state = 'leave'; } }
-      else if (this.kind === 'scout') { this.cd -= dt; if (this.cd <= 0) { this.cd = 1.8; this.burst = 4; this.bcd = 0; } if (this.burst > 0) { this.bcd -= dt; if (this.bcd <= 0) { this.bcd = 0.11; this.burst--; const a = Math.atan2(h.y - 18 - (this.y - 17), h.x - (this.x - 22)); sc.bullets.push({ x: this.x - 22, y: this.y - 17, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, dmg: 7, life: 2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); Snd.eshot && Snd.eshot(); } } }
-      else if (this.kind === 'tank') { this.cd -= dt; if (this.cd <= 0) { this.cd = 3.0; const gx = this.x - 40, gy = this.y - 24, tt = 0.9; sc.enemyLobs.push({ x: gx, y: gy, vx: (h.x - gx) / tt, vy: -(0.5 * GRAV * tt) + (GROUND - 6 - gy) / tt, t: 0, kind: 'rocket' }); FX.spark(gx, gy, '#ffe9a0'); FX.ring(gx, gy, 14, '#ffb347', 0.2); sc.shake = Math.max(sc.shake, 3); Snd.gun && Snd.gun('shotgun'); this.recoil = 0.2; } this.recoil = Math.max(0, (this.recoil || 0) - dt); }
+      if (this.kind === 'truck') { if (this.unload < 3 && this.st > 0.5 + this.unload * 0.55) { this.unload++; sc.spawnAt('thug', this.x - 38 - this.unload * 6, GROUND - 6); FX.text(this.x - 20, this.y - 48, 'نزّلوا الجنود!', '#ff8059'); } else if (this.unload >= 3 && this.st > 2.6) { this.state = 'leave'; } }
+      else if (this.kind === 'scout') { this.cd -= dt; if (this.cd <= 0) { this.cd = 1.8; this.burst = 4; this.bcd = 0; } if (this.burst > 0) { this.bcd -= dt; if (this.bcd <= 0) { this.bcd = 0.11; this.burst--; const mx = this.x - 18, my = this.y - 35, a = Math.atan2(h.y - 18 - my, h.x - mx); sc.bullets.push({ x: mx, y: my, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, dmg: 7, life: 2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); FX.spark(mx - 3, my, '#ffe9a0'); Snd.eshot && Snd.eshot(); } } }
+      else if (this.kind === 'tank') { this.cd -= dt; if (this.cd <= 0) { this.cd = 3.0; const gx = this.x - 46, gy = this.y - 33, tt = 0.9; sc.enemyLobs.push({ x: gx, y: gy, vx: (h.x - gx) / tt, vy: -(0.5 * GRAV * tt) + (GROUND - 6 - gy) / tt, t: 0, kind: 'rocket' }); FX.spark(gx, gy, '#ffe9a0'); FX.ring(gx, gy, 14, '#ffb347', 0.2); sc.shake = Math.max(sc.shake, 3); Snd.gun && Snd.gun('shotgun'); this.fireT = 0.4; } }
     }
   }
   draw() {
-    const x = Math.round(this.x), y = Math.round(this.y), tt = this.t, mv = this.state !== 'hold' && this.alive, dead = !this.alive;
+    const x = Math.round(this.x), y = Math.round(this.y), tt = this.t, mv = this.state !== 'hold' && this.alive, K = this.kind;
+    if (!this.alive && this.deadT > 0.4) return;   // the persistent wreck decal (sc.wrecks) takes over from here
+    const face = this.state === 'leave' ? 1 : -1;
+    let fr; if (K === 'tank') fr = !this.alive ? 0 : this.fireT > 0.22 ? 2 : this.fireT > 0 ? 3 : Math.floor(tt * (mv ? 7 : 2.5)) % 2; else fr = !mv ? 0 : 1 + Math.floor(tt * 8) % 3;
     shadowOval(x, y, this.D.w / 2 + 2, 3);
-    ctx.save(); ctx.translate(x, y); if (this.flash > 0) ctx.filter = 'brightness(3)'; else if (dead) ctx.filter = 'brightness(0.45) saturate(0.4)';
-    const ol = dead ? '#2a2a26' : '#4b5232', ol2 = dead ? '#1d1d1a' : '#363c24', ol3 = dead ? '#33332e' : '#6b7a45', bob = mv ? Math.round(Math.sin(tt * 18)) * 1 : 0;
-    const wheel = (wx, r) => { disc(ctx, wx, -r + bob * 0, r, '#151515'); disc(ctx, wx, -r, r * 0.55, '#6e6a5c'); const a = (mv ? tt * 14 : 0) + wx; ctx.fillStyle = '#2a2a26'; ctx.fillRect(Math.round(wx + Math.cos(a) * r * 0.4) - 0.5, Math.round(-r + Math.sin(a) * r * 0.4) - 0.5, 1.5, 1.5); };
-    if (this.kind === 'scout') {   // low armoured scout car, front (left) sloped, MG on a ring mount
-      pxPoly(ctx, [[-23, -7], [-23, -12], [-14, -18], [20, -18], [23, -10], [23, -7]], ol); R(ctx, -14, -18, 34, 2, ol3); R(ctx, -22, -11, 40, 1, ol2); R(ctx, -8, -17, 14, 4, '#10130b'); R(ctx, -7, -16, 12, 2, '#27302b');   // hull + vision slit
-      R(ctx, -22, -22, 8, 2, '#3a3a36'); R(ctx, -30, -21, 12, 2, '#222'); R(ctx, -19, -21, 3, 5, '#222'); R(ctx, 4, -21, 9, 3, ol3);   // MG on mount, rear stowage
-      wheel(-14, 6); wheel(14, 6); R(ctx, -18, -8, 8, 1, '#6e6a5c');
-    } else if (this.kind === 'truck') {   // Bedford-style troop truck: cab left, canvas tarp bed
-      R(ctx, -29, -12, 18, 8, ol); pxPoly(ctx, [[-29, -12], [-27, -24], [-14, -24], [-12, -12]], ol); R(ctx, -26, -22, 9, 6, dead ? '#1d1d1a' : '#9fb6c0'); R(ctx, -29, -8, 2, 3, '#f2d95a');   // cab, windscreen, headlamp
-      R(ctx, -11, -9, 40, 4, ol2); pxPoly(ctx, [[-10, -9], [-10, -22], [-4, -27], [22, -27], [28, -20], [28, -9]], dead ? '#3a362c' : '#8c7f58'); R(ctx, -4, -27, 26, 2, dead ? '#2a2822' : '#a89b72');   // canvas tarp
-      for (let i = 0; i < 4; i++) R(ctx, -6 + i * 8, -26, 1, 17, dead ? '#26241d' : '#6e6544');
-      wheel(-20, 7); wheel(8, 7); wheel(22, 7);
-      if (!dead && this.state === 'hold' && this.unload < 3) { R(ctx, 28, -12, 3, 3, '#3a3a36'); }
-    } else {   // Matilda-style infantry tank: low hull, tracks, round turret + 2-pdr barrel pointing left
-      R(ctx, -33, -8, 66, 8, '#151515'); for (let i = 0; i < 9; i++) { const o = (mv ? Math.floor(tt * 12) : 0) % 2; R(ctx, -32 + i * 7 + o, -9, 2, 2, '#3a3a36'); } for (let i = 0; i < 5; i++) disc(ctx, -26 + i * 13, -5, 4, '#2a2a26');
-      pxPoly(ctx, [[-33, -9], [-28, -19], [26, -19], [33, -9]], ol); R(ctx, -26, -19, 50, 2, ol3); R(ctx, -30, -12, 6, 1, ol2); R(ctx, 16, -17, 10, 5, ol2);
-      pxPoly(ctx, [[-14, -19], [-11, -28], [11, -28], [15, -19]], ol); R(ctx, -9, -28, 18, 2, ol3); R(ctx, -3, -33, 7, 5, ol3); R(ctx, -2, -32, 5, 2, '#10130b');   // turret + cupola
-      const rc = Math.round((this.recoil || 0) * 20); R(ctx, -44 + rc, -25, 32, 3, '#2a2a26'); R(ctx, -46 + rc, -26, 4, 5, '#1d1d1a');
-      R(ctx, -6, -23, 6, 2, '#c7bfa8'); disc(ctx, 24, -14, 2.2, dead ? '#1d1d1a' : '#c9b25a');   // number plate, tow hook
-    }
-    ctx.restore(); ctx.filter = 'none';
-    if (this.alive && this.hp < this.max) { const w = 22, fr = clamp(this.hp / this.max, 0, 1); R(ctx, x - w / 2, y - this.D.h - 12, w, 3, '#1a1410'); R(ctx, x - w / 2 + 1, y - this.D.h - 11, Math.round((w - 2) * fr), 1, fr > 0.5 ? '#6fd36f' : '#e0a030'); }
+    const bob = mv ? Math.round(Math.sin(tt * 22)) : 0, key = (K === 'scout' ? 'car' : K) + fr;
+    if (!WAR.draw('war', key, x, y + bob, face, { flash: this.flash > 0, filter: !this.alive ? 'brightness(0.5)' : null })) R(ctx, x - this.D.w / 2, y - this.D.h, this.D.w, this.D.h, '#5a6040');
+    if (this.alive && this.hp < this.max) { const w = 22, fr2 = clamp(this.hp / this.max, 0, 1); R(ctx, x - w / 2, y - this.D.h - 10, w, 3, '#1a1410'); R(ctx, x - w / 2 + 1, y - this.D.h - 9, Math.round((w - 2) * fr2), 1, fr2 > 0.5 ? '#6fd36f' : '#e0a030'); }
   }
 }
 class SideBoss {
@@ -2660,13 +2717,21 @@ class SideBoss {
 }
 
 // ================================================================ STAGES 1-1 … 1-5 : per-stage engine (themes, props, bosses, layouts)
+function drawAirLob(l) {
+  ctx.save(); ctx.translate(Math.round(l.x), Math.round(l.y));
+  if (l.kind === 'bomb') { ctx.rotate(Math.atan2(l.vy, l.vx)); R(ctx, -6, -2, 10, 4, '#3b3f2c'); R(ctx, -6, -2, 10, 1, '#5a6040'); R(ctx, -9, -3, 3, 6, '#2a2d1f'); R(ctx, 4, -1, 2, 2, '#8a8f94'); }
+  else { ctx.rotate(l.t * 10); R(ctx, -5, -2, 10, 4, '#c0392b'); R(ctx, -5, -2, 10, 1, '#e86a50'); R(ctx, 5, -1, 3, 1, '#222'); if (Math.floor(l.t * 30) % 2) R(ctx, 8, -2, 2, 2, '#ffd24d'); }
+  ctx.restore();
+}
 const LOB_KINDS = {
   bottle: { r: 18, dmg: 12, ring: '#ffa64d', col: '#4d994d' },
   crate: { r: 26, dmg: 22, ring: '#d9a666', col: '#8c6133' },
   rubble: { r: 22, dmg: 14, ring: '#b8ad9c', col: '#7d756b' },
   wrench: { r: 14, dmg: 12, ring: '#c3c8cc', col: '#9aa0a6' },
-  rocket: { r: 34, dmg: 16, ring: '#ff9a4d', col: '#ff9926', boom: true },
-  grenade: { r: 30, dmg: 18, ring: '#ff9a4d', col: '#ff9926', boom: true },
+  rocket: { r: 34, dmg: 16, ring: '#ff9a4d', col: '#ff9926', boom: true, xs: ['ex0', 'ex1', 'ex5'], shake: 3 },
+  grenade: { r: 30, dmg: 18, ring: '#ff9a4d', col: '#ff9926', boom: true, xs: ['ex0', 'ex3', 'ex5'], shake: 3 },
+  bomb: { r: 36, dmg: 20, ring: '#ff7a3a', col: '#ff9926', boom: true, xs: ['ex0', 'ex2', 'ex5'], shake: 5 },       // aircraft bomb (heavy: bigger shake)
+  dynamite: { r: 30, dmg: 16, ring: '#ff9a4d', col: '#d9332b', boom: true, xs: ['ex0', 'ex1', 'ex5'], shake: 4 },   // thrown from the beast's watchtower
 };
 function srand(seed) { let s = seed; return () => (s = (s * 9301 + 49297) % 233280) / 233280; }
 function pxPoly(g, pts, col) { g.fillStyle = col; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); }
@@ -3147,6 +3212,8 @@ const AL_RECT = {
 };
 const COVER_KEY = { crate: 'crate', sandbag: 'sand', barricade: 'bar', barrel: 'barr' };
 const COVER_HP = { crate: 8, sandbag: 12, barricade: 10, barrel: 9 };
+const COVER_PIECES = { crate: ['d_planks', 'd_planks', 'd_scrap'], sandbag: ['d_sand', 'd_sand', 'd_smoke1'], barricade: ['d_planks', 'd_plate', 'd_planks'], barrel: ['d_barrel', 'd_plate', 'd_scrap', 'd_smoke2'] };
+const COVER_DROP = { crate: 0.6, sandbag: 0.18, barricade: 0.3, barrel: 0.25 };
 const COVER_DEBRIS = { crate: ['#8a5a32', '#c8964a'], sandbag: ['#d9c08c', '#b89a62'], barricade: ['#6b4a2b', '#8a8f94'], barrel: ['#8a3a22', '#b05a35'] };
 function keySky(c) {   // cool, bright pixels in the upper part of the panorama = sky -> transparent (so the animated sky shows through); thin washing lines stay
   const w = c.width, h = c.height, g = c.getContext('2d'), id = g.getImageData(0, 0, w, h), d = id.data, N = w * h, m = new Uint8Array(N), lab = new Int32Array(N);
@@ -3573,20 +3640,22 @@ class AlleyBeast extends BossBase {
     this.parts = { tower: { hp: 220, max: 220, f: 0 }, barrels: { hp: 200, max: 200, f: 0 }, plate: { hp: 320, max: 320, f: 0 }, core: { hp: 560, max: 560, f: 0 } }; this.noStun = true; this.dir = -1; this.rec = 0; this.hitRam = false; this.sync();
   }
   sync() { const P = this.parts; this.hp = P.tower.hp + P.barrels.hp + P.plate.hp + P.core.hp; }
-  box() { return { x: this.x - 56, y: this.y - 60, w: 112, h: 60 }; }
+  box() { return { x: this.x - 72, y: this.y - 80, w: 144, h: 80 }; }   // hull + watchtower (sprite 153x82)
   activate() { this.active = true; this.bs = 'brawl'; Voice.play('boss'); Banner.set('BOSS: وحش الحارة', 2.2); }
   settle() { }
   filter(a) { return a; }
+  fade() { return 1; }   // the wreck stays on the street
   intact() { const P = this.parts; return (P.tower.hp > 0) + (P.barrels.hp > 0) + (P.plate.hp > 0); }
   hitPart(n, a) {
     const P = this.parts[n]; if (P.hp <= 0) return false; P.hp = Math.max(0, P.hp - a); P.f = 0.08;
     if (P.hp <= 0) this.breakPart(n); return true;
   }
   breakPart(n) {
-    const sc = this._sc || scene, X = this.x, Y = this.y, M = { tower: [-4, -100, 'برج المراقبة وقع!'], barrels: [38, -48, 'براميل الوقود ولّعت!'], plate: [-56, -28, 'درع الخردة اتحطّم!'] }[n]; if (!M) return;
-    sc.shake = Math.max(sc.shake, 7); sc.score += 700; Snd.boom && Snd.boom(); FX.boom(X + M[0], Y + M[1], n === 'barrels' ? 30 : 22); FX.text(X + M[0], Y + M[1] - 18, M[2], '#ffb347'); Snd.hit();
+    const sc = this._sc || scene, X = this.x, Y = this.y, M = { tower: [17, -70, 'برج المراقبة وقع!'], barrels: [45, -48, 'براميل الوقود ولّعت!'], plate: [-52, -36, 'درع الخردة اتحطّم!'] }[n]; if (!M) return;
+    sc.shake = Math.max(sc.shake, 7); sc.score += 700; sc.startle && sc.startle(X, 260); Snd.boom && Snd.boom(); FX.xs(X + M[0], Y + M[1] + 26, n === 'barrels' ? ['ex0', 'ex1', 'ex2', 'ex5'] : ['ex0', 'ex1', 'ex5'], 0.9, n === 'barrels' ? 1.15 : 0.9); FX.text(X + M[0], Y + M[1] - 18, M[2], '#ffb347'); Snd.hit();
+    sc.spawnDebris && sc.spawnDebris(n === 'tower' ? ['d_planks', 'd_ladder', 'd_planks', 'd_sold1', 'd_sold2', 'd_smoke1'] : n === 'barrels' ? ['d_barrel', 'd_barrel', 'd_plate', 'd_scrap', 'd_smoke2', 'd_smoke1'] : ['d_plate', 'd_plate', 'd_sand', 'd_sand', 'd_wheel1', 'd_smoke2'], X + M[0], Y + M[1], 6, 1);
     for (let i = 0; i < 16; i++) FX.add({ k: 'p', x: X + M[0] + rnd(-14, 14), y: Y + M[1] + rnd(-10, 10), vx: rnd(-130, 130), vy: rnd(-200, -40), col: pick(['#6b4a2a', '#5a5a50', '#b5372a', '#b99a68']), d: 1 });
-    if (n === 'barrels') for (const h of sc.heroes) if (h.alive && Math.abs(h.x - (X + 38)) < 76) { hurtHero(h, 22, Math.sign(h.x - X - 38 || 1) * 260, -150); }   // fuel blast
+    if (n === 'barrels') for (const h of sc.heroes) if (h.alive && Math.abs(h.x - (X + 45)) < 76) { hurtHero(h, 22, Math.sign(h.x - X - 45 || 1) * 260, -150); }   // fuel blast
     if (n === 'tower') { for (let i = 0; i < 2; i++) sc.spawnAt('thug', X - 8 + i * 16, GROUND - 70); }   // the soldiers jump down
     if (n === 'plate') { this.bs = 'ramwarn'; this.bt = 0; this.ramT = 2; }
   }
@@ -3594,58 +3663,50 @@ class AlleyBeast extends BossBase {
     if (!this.active || !this.alive || team === this.team) return; const P = this.parts;
     if (blast) { for (const n of ['tower', 'barrels', 'plate']) this.hitPart(n, a * 0.6); this.hitPart('core', a * (this.intact() ? 0.2 : 0.8)); }
     else {
-      let n = 'core'; if (sy != null) { if (sy < this.y - 62 && P.tower.hp > 0) n = 'tower'; else if (sx > this.x + 14 && P.barrels.hp > 0) n = 'barrels'; else if (sx < this.x - 14 && P.plate.hp > 0) n = 'plate'; }
+      let n = 'core'; if (sy != null) { if (sy < this.y - 46 && P.tower.hp > 0) n = 'tower'; else if (sx > this.x + 18 && P.barrels.hp > 0) n = 'barrels'; else if (sx < this.x - 18 && P.plate.hp > 0) n = 'plate'; }
       if (n === 'core') a *= this.intact() ? 0.35 : 1; this.hitPart(n, a);
     }
-    this.flash = 0.04; this.sync(); if (this.parts.core.hp <= 0) { this.hp = 0; this.alive = false; this.deadT = 0; const sc = this._sc || scene; sc.shake = 10; for (let i = 0; i < 6; i++) FX.boom(this.x + rnd(-44, 44), this.y - rnd(8, 60), 22); }
+    this.flash = 0.04; this.sync(); if (this.parts.core.hp <= 0) { this.hp = 0; this.alive = false; this.deadT = 0; const sc = this._sc || scene; sc.shake = 10; FX.xs(this.x, this.y + 2, ['ex1', 'ex2', 'ex2', 'ex5'], 1.4, 1.6); FX.xs(this.x - 44, this.y + 1, ['ex0', 'ex3', 'ex4'], 0.9, 1.1); FX.xs(this.x + 46, this.y + 1, ['ex0', 'ex4', 'ex5'], 1.0, 1.1); sc.spawnDebris && sc.spawnDebris(['d_barrel', 'd_planks', 'd_sand', 'd_plate', 'd_ladder', 'd_wheel1', 'd_wheel2', 'd_sold1', 'd_sold2', 'd_scrap', 'd_smoke1', 'd_smoke2'], this.x, this.y - 40, 16, 1.4); }
   }
   onPhase(p, sc) { Banner.set(p === 2 ? 'الوحش اتعصّب!' : 'الوحش بيولّع — آخر فرصة!', 1.4); this.mgT = 0.6; this.canT = 1.2; }
   update(dt, sc) {
     for (const k in this.parts) this.parts[k].f = Math.max(0, this.parts[k].f - dt); this.rec = Math.max(0, this.rec - dt);
-    if (!this.pre(dt, sc)) { if (!this.alive && Math.random() < dt * 14) FX.boom(this.x + rnd(-50, 50), this.y - rnd(6, 66), 14); return; }
+    if (!this.pre(dt, sc)) { if (!this.alive && this.deadT < 1.6 && Math.random() < dt * 6) FX.xs(this.x + rnd(-50, 50), this.y + 2, pick([['ex0', 'ex3', 'ex5'], ['ex0', 'ex4', 'ex5']]), 0.6, 0.7); return; }
+    this.dynT = (this.dynT == null ? 3.5 : this.dynT) - dt; this.dynF = Math.max(0, (this.dynF || 0) - dt); this.canF = Math.max(0, (this.canF || 0) - dt);
     this.facing = -1; const h = sc.nearestHero(this.x), P = this.parts, f = this.phase; this.mgT -= dt; this.canT -= dt; this.ramT -= dt; this.moving = false;
     if (this.bs === 'ramwarn') { if (this.bt > 0.95) { this.bs = 'ramgo'; this.bt = 0; this.hitRam = false; Snd.boom && Snd.boom(); } }
     else if (this.bs === 'ramgo') {
       this.x -= 175 * dt; this.moving = true; sc.shake = Math.max(sc.shake, 2); if (Math.random() < 0.5) FX.add({ k: 'p', x: this.x + 50, y: GROUND - 2, vx: rnd(10, 60), vy: rnd(-40, -10), col: '#b9a982', d: 0.4 });
       for (const hh of sc.heroes) if (hh.alive && !this.hitRam && rectsOverlap(this.box(), hh.box())) { this.hitRam = true; hurtHero(hh, 24, -300, -150); }
-      if (this.x < ARENA_L + 90 || this.bt > 1.5) { this.bs = 'ramback'; this.bt = 0; }
+      if (this.x < ARENA_L + 100 || this.bt > 1.5) { this.bs = 'ramback'; this.bt = 0; }
     } else if (this.bs === 'ramback') { this.x += 80 * dt; this.moving = true; if (this.x >= WORLD_W - 140) { this.x = WORLD_W - 140; this.bs = 'brawl'; this.bt = 0; this.ramT = P.plate.hp > 0 ? 9 : 4.5; } }
     else {
+      if (P.tower.hp > 0 && this.dynT <= 0 && this.mgN <= 0) { this.dynT = 5.4 - f * 0.7; this.dynF = 0.5; const gx = this.x + 6, gy = this.y - 74, tt = 0.85, tx = h.x + (h.vx || 0) * 0.3; sc.enemyLobs.push({ x: gx, y: gy, vx: (tx - gx) / tt, vy: -(0.5 * GRAV * tt) + (h.y - 4 - gy) / tt, t: 0, kind: 'dynamite' }); Snd.hit(); FX.text(this.x + 6, this.y - 96, 'ديناميت!', '#ff8059'); }
       if (P.tower.hp > 0 && this.mgT <= 0) { this.mgT = 2.2 - f * 0.3; this.mgN = 4; this.mgC = 0; }
-      if (this.mgN > 0) { this.mgC -= dt; if (this.mgC <= 0) { this.mgC = 0.14; this.mgN--; const gx = this.x - 4, gy = this.y - 108, a = Math.atan2(h.y - 18 - gy, h.x - gx) + rnd(-0.06, 0.06); sc.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, dmg: 8, life: 2.2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); Snd.eshot && Snd.eshot(); } }
-      if (P.plate.hp > 0 && this.canT <= 0) { this.canT = 3.6 - f * 0.5; const gx = this.x - 84, gy = this.y - 28, tt = 0.95; sc.enemyLobs.push({ x: gx, y: gy, vx: (h.x - gx) / tt, vy: -(0.5 * GRAV * tt) + (GROUND - 6 - gy) / tt, t: 0, kind: 'rocket' }); FX.spark(gx, gy, '#ffe9a0'); FX.ring(gx, gy, 18, '#ffb347', 0.2); sc.shake = Math.max(sc.shake, 4); Snd.gun && Snd.gun('shotgun'); this.rec = 0.25; }
+      if (this.mgN > 0) { this.mgC -= dt; if (this.mgC <= 0) { this.mgC = 0.14; this.mgN--; const gx = this.x + 2, gy = this.y - 68, a = Math.atan2(h.y - 18 - gy, h.x - gx) + rnd(-0.06, 0.06); sc.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, dmg: 8, life: 2.2, team: 1, pierce: 1, col: '#ffb347', hit: [] }); Snd.eshot && Snd.eshot(); } }
+      if (P.plate.hp > 0 && this.canT <= 0) { this.canT = 3.6 - f * 0.5; this.canF = 0.25; const gx = this.x - 66, gy = this.y - 52, tt = 0.95; sc.enemyLobs.push({ x: gx, y: gy, vx: (h.x - gx) / tt, vy: -(0.5 * GRAV * tt) + (GROUND - 6 - gy) / tt, t: 0, kind: 'rocket' }); FX.spark(gx, gy, '#ffe9a0'); FX.ring(gx, gy, 18, '#ffb347', 0.2); sc.shake = Math.max(sc.shake, 4); Snd.gun && Snd.gun('shotgun'); this.rec = 0.25; }
       if (this.ramT <= 0 && (P.plate.hp <= 0 || f >= 3)) { this.bs = 'ramwarn'; this.bt = 0; }
       else if (this.ramT <= 0) this.ramT = 3;
     }
-    this.x = clamp(this.x, ARENA_L + 80, WORLD_W - 70);
+    this.x = clamp(this.x, ARENA_L + 90, WORLD_W - 84);
   }
   draw() {
-    const x = Math.round(this.x), y = Math.round(this.y), P = this.parts, t = this.anim, dead = !this.alive, a = this.fade();
-    shadowOval(x, y, 62, 4);
-    ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y + (dead ? Math.min(6, this.deadT * 6) : 0));
-    const fl = n => P[n].f > 0 || (this.flash > 0 && n === 'core');
-    const wheelA = this.moving ? t * 12 : 0;
-    for (const wx of [-44, -22, 0, 22, 44]) { disc(ctx, wx, -9, 9, '#141414'); disc(ctx, wx, -9, 5, '#6b5a3a'); disc(ctx, wx, -9, 2, '#2a2a26'); ctx.fillStyle = '#c7bfa8'; ctx.fillRect(Math.round(wx + Math.cos(wheelA + wx) * 3), Math.round(-9 + Math.sin(wheelA + wx) * 3), 1, 1); }
-    R(ctx, -52, -12, 104, 3, '#2a2a26');
-    if (fl('core')) ctx.filter = 'brightness(3)'; R(ctx, -50, -38, 100, 26, dead ? '#2a2a26' : '#5a5a50'); R(ctx, -50, -38, 100, 2, '#8a8f94'); R(ctx, -48, -34, 30, 10, '#7a4a2a'); R(ctx, -14, -32, 36, 14, '#6d6d62'); R(ctx, 26, -34, 22, 18, '#4a4a42'); for (let i = 0; i < 9; i++) R(ctx, -46 + i * 11, -29, 1, 1, '#b8b8a8');   // patched hull + rivets
-    R(ctx, -8, -28, 18, 6, '#1d1d1a'); R(ctx, -6, -27, 14, 3, '#3a2010'); if (!dead && (this.phase >= 2 || this.bs === 'ramgo')) { R(ctx, -6, -27, 14, 3, Math.floor(t * 9) % 2 ? '#ff7a1a' : '#ffb347'); }   // furnace grille glows when angry
-    R(ctx, 36, -46, 6, 14, '#3a3a36'); if (Math.random() < 0.3 && !dead) FX.add({ k: 'p', x: x + 39, y: y - 48, vx: rnd(-6, 6), vy: rnd(-40, -20), col: '#444', d: 0.7 }); ctx.filter = 'none';   // exhaust stack
-    // front plate: steel sheet + sandbags + cannon (left)
-    if (P.plate.hp > 0) { if (fl('plate')) ctx.filter = 'brightness(3)'; pxPoly(ctx, [[-52, -8], [-66, -10], [-62, -46], [-48, -44]], '#8a8f94'); R(ctx, -64, -30, 14, 2, '#6d7075'); for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) { R(ctx, -76 + c * 12 + (r % 2) * 5, -8 - r * 8, 12, 8, '#b99a68'); R(ctx, -76 + c * 12 + (r % 2) * 5, -8 - r * 8, 12, 1, '#d9c392'); R(ctx, -76 + c * 12 + (r % 2) * 5, -1 - r * 8, 12, 1, '#7a6440'); } const rc = Math.round(this.rec * 24); R(ctx, -92 + rc, -33, 32, 5, '#2a2a26'); R(ctx, -96 + rc, -35, 6, 9, '#1d1d1a'); R(ctx, -66, -36, 8, 12, '#4a4f55'); ctx.filter = 'none'; }
-    else { R(ctx, -58, -12, 8, 4, '#5a5a50'); R(ctx, -66, -6, 10, 5, '#b99a68'); R(ctx, -62, -16, 3, 6, '#6d7075'); }
-    // fuel-barrel rack (right, on the hull)
-    if (P.barrels.hp > 0) { if (fl('barrels')) ctx.filter = 'brightness(3)'; for (let i = 0; i < 3; i++) { const bx = 20 + i * 11; R(ctx, bx, -58, 10, 20, '#b5372a'); R(ctx, bx, -58, 10, 2, '#d9503a'); R(ctx, bx, -52, 10, 1, '#7a1f16'); R(ctx, bx, -45, 10, 1, '#7a1f16'); R(ctx, bx + 1, -38, 8, 1, '#3a0f0a'); } R(ctx, 18, -39, 36, 2, '#8a8f94'); ctx.filter = 'none'; }
-    else { R(ctx, 22, -42, 30, 4, '#2a1c16'); if (!dead && Math.random() < 0.3) FX.add({ k: 'p', x: x + 36, y: y - 44, vx: rnd(-8, 8), vy: rnd(-50, -20), col: pick(['#ff7a1a', '#333']), d: 0.6 }); }
-    // watchtower with soldiers
-    if (P.tower.hp > 0) {
-      if (fl('tower')) ctx.filter = 'brightness(3)'; R(ctx, -16, -100, 3, 64, '#6b4a2a'); R(ctx, 10, -100, 3, 64, '#6b4a2a'); for (let i = 0; i < 3; i++) { pxPoly(ctx, [[-16, -38 - i * 20], [-13, -38 - i * 20], [13, -58 - i * 20], [10, -58 - i * 20]], '#8c6133'); }
-      R(ctx, -20, -102, 38, 4, '#7a4a2a'); R(ctx, -20, -110, 38, 8, '#b99a68'); R(ctx, -20, -110, 38, 1, '#d9c392'); R(ctx, -18, -126, 2, 16, '#6b4a2a'); R(ctx, 14, -126, 2, 16, '#6b4a2a'); R(ctx, -20, -128, 38, 3, '#8c6133');   // platform, sandbag parapet, canopy
-      for (const sx of [-9, 7]) { R(ctx, sx, -122, 6, 9, '#6b7a45'); R(ctx, sx + 1, -126, 4, 4, '#d9a77c'); R(ctx, sx, -128, 6, 3, '#53603a'); }   // two soldiers
-      R(ctx, -14, -115, 8, 2, '#222'); ctx.filter = 'none';
-    } else { R(ctx, -16, -52, 3, 14, '#6b4a2a'); R(ctx, 10, -48, 3, 10, '#6b4a2a'); R(ctx, -14, -44, 10, 3, '#8c6133'); }
-    if (dead) { ctx.globalAlpha = a * 0.5; R(ctx, -50, -38, 100, 26, '#000'); }
-    ctx.restore(); ctx.globalAlpha = 1;
-    if (!dead && this.active) { const bar = (n, bx, by) => { const p = P[n]; if (p.hp > 0) { R(ctx, x + bx - 10, y + by, 20, 3, '#1a1410'); R(ctx, x + bx - 9, y + by + 1, Math.round(18 * p.hp / p.max), 1, '#e0a030'); } }; bar('tower', -4, -138); bar('barrels', 38, -66); bar('plate', -70, -54); }
+    const x = Math.round(this.x), y = Math.round(this.y), P = this.parts, dead = !this.alive, t = this.anim;
+    // sprite state: intact -> (attack frames while fully intact) -> progressive damage as parts break / the core burns -> explosion sequence -> wreck
+    const broken = (P.tower.hp <= 0) + (P.barrels.hp <= 0) + (P.plate.hp <= 0), lvl = Math.min(3, broken + (P.core.hp < P.core.max * 0.5 ? 1 : 0));
+    let key = 'intact';
+    if (dead) key = this.deadT < 0.55 ? 'exp0' : this.deadT < 1.1 ? 'exp1' : this.deadT < 1.7 ? 'exp2' : 'exp3';
+    else if (lvl === 0) key = (this.bs === 'ramgo' || this.bs === 'ramback') ? 'atk3' : this.dynF > 0 ? 'atk2' : this.canF > 0 ? 'atk1' : this.mgN > 0 ? 'atk0' : 'intact';
+    else key = ['', 'dmg0', 'dmg1', 'dmg2'][lvl];
+    shadowOval(x, y, 68, 4);
+    const rumble = !dead && (this.bs === 'ramwarn' || this.bs === 'ramgo') ? Math.round(Math.sin(t * 60)) : 0, hit = !dead && (this.flash > 0 || P.tower.f > 0 || P.barrels.f > 0 || P.plate.f > 0);
+    if (!WAR.draw('beast', key, x + rumble, y + (this.moving ? Math.round(Math.sin(t * 24)) : 0), -1, { filter: hit ? 'brightness(1.7)' : null })) { R(ctx, x - 70, y - 50, 140, 50, '#5a5a50'); }   // mirrored: the plate faces the squad
+    if (!dead) {   // smoke / fire grows with the damage state (stack + barrels + tower)
+      if (lvl >= 1 && Math.random() < 0.35) FX.add({ k: 'p', x: x + 51, y: y - 66, vx: rnd(-6, 6), vy: rnd(-45, -22), col: pick(['#444', '#666']), d: 0.8 });
+      if (lvl >= 2 && Math.random() < 0.4) FX.add({ k: 'p', x: x + 44 + rnd(-6, 6), y: y - 46, vx: rnd(-8, 8), vy: rnd(-55, -25), col: pick(['#ff7a1a', '#ffb347', '#333']), d: 0.6 });
+      if (lvl >= 3 && Math.random() < 0.4) FX.add({ k: 'p', x: x + 10 + rnd(-12, 12), y: y - 62, vx: rnd(-8, 8), vy: rnd(-60, -30), col: pick(['#ff7a1a', '#ffd24d', '#222']), d: 0.6 });
+    }
+    if (!dead && this.active) { const bar = (n, bx, by) => { const p = P[n]; if (p.hp > 0) { R(ctx, x + bx - 10, y + by, 20, 3, '#1a1410'); R(ctx, x + bx - 9, y + by + 1, Math.round(18 * p.hp / p.max), 1, '#e0a030'); } }; bar('tower', 17, -94); bar('barrels', 45, -72); bar('plate', -52, -60); }
   }
 }
 class Shahin extends BossBase {
@@ -3944,11 +4005,12 @@ SIDE_CFG['1-1'] = {
     [470, 1050, 2120].forEach(x => H.host(x));
     H.lcrate(640, 'tv'); H.lcrate(1380, 'radio'); H.lcrate(1990, 'fan');
     H.thief(940, 'gold'); H.thief(1600, 'crate'); H.thief(2130, 'gold'); H.pigeon(1000); H.pigeon(1960);
+    [[330, GROUND - 1], [612, GROUND - 74], [700, GROUND - 1], [1190, GROUND - 84], [1420, GROUND - 1], [1660, GROUND - 1], [2010, GROUND - 80], [2160, GROUND - 1]].forEach(([bx, by], i) => { for (let k = 0; k < 2 + (i % 2); k++) sc.birds.push({ x: bx + k * 9, y: by, py: by, st: 'perch', t: 0, ph: rnd(0, 6), f: (i + k) % 2 ? 1 : -1, c: pick(['#8a8f94', '#7d8186', '#9aa0a6']) }); });   // startled alley pigeons
     sc.calls = [   // Env 1 alley entrance (0-800) · Env 2 heart of the alley & rooftops (800-1500) · Env 3 forward alley (1500-2200) · Env 4 ambush (arena)
       { x: 30, who: 'wali', text: 'الحارة دي أمانة في رقبتك يا بطل!' }, { x: 430, who: 'wali', text: 'استخبّى ورا الشوال والصناديق!' }, { x: 760, who: 'hanna', text: 'عيني عليك من فوق السطوح!' },
       { x: 890, who: 'wali', text: 'طيارات بتضرب من فوق — اتحرك!' }, { x: 1240, who: 'wali', text: 'كمّل يا بطل، الحارة وراك!' }, { x: 1520, who: 'wali', text: 'دبابات قدّامك — جهّز المولوتوف!' },
       { x: 1720, who: 'hanna', text: 'فاضل شوية، متقفش!' }, { x: 1960, who: 'wali', text: 'الكبير مستنيك في آخر الحارة!' }, { x: 2140, who: 'hanna', text: 'كمين قدّامك، خلّي بالك!' }];
-    sc.airRuns = [{ x: 880, dir: -1 }, { x: 1040, dir: -1, bomber: true }, { x: 1230, dir: 1 }, { x: 1530, dir: -1, bomber: true }, { x: 1760, dir: 1 }, { x: 1900, dir: -1, bomber: true }];
+    sc.airRuns = [{ x: 880, dir: -1 }, { x: 1040, dir: -1, bomber: true }, { x: 1230, dir: 1 }, { x: 1530, dir: -1, raid: ['strafe', 'bomb', 'strafe'] }, { x: 1760, dir: 1 }, { x: 1900, dir: 1, raid: ['bomb', 'strafe', 'bomb', 'strafe'] }];   // quick fly-bys + two loitering raids (telegraphed strafe lanes / bomb rings)
     sc.hanna = { x: 1090, used: false };
     sc.waves = [   // infantry waves with armoured vehicles rolling in between them
       [260, [['thug', 'R']]], [420, [['scout', 'R'], ['thug', 'R', 40]]], [560, [['gunman', 'R'], ['thug', 'R', 40]]], [800, [['thug', 'R'], ['thug', 'R', 40], ['gunman', 'R', 80]], 1],
@@ -4077,7 +4139,7 @@ SCENES.S11 = {
     this.heroes = [new SideHero(Game.hero, Game.loadout[Game.hero], 1)];
     if (Game.mode === 'coop') { const h2 = new SideHero(Game.hero2, Game.loadout[Game.hero2], 2); h2.x = 34; this.heroes.push(h2); if (Net.host) { h2.remote = true; h2.rin = Net.newRin(); } }
     this.members = this.heroes;
-    this.enemies = [];
+    this.enemies = []; this.wrecks = []; this.debris = []; this.birds = [];
     this.boss = C.boss();
     this.bossStarted = false; this.bossIntro = 0; this.stageClock = !!C.clock; this.clock = C.clock || 60; this.clockT = 0;   // 1-1: one stage clock that spans 3 alley zones + the ambush boss zone
     this.bossUI = { on: false, name: C.bossName, hp: 1, max: 1, phase: 1 };
@@ -4139,7 +4201,7 @@ SCENES.S11 = {
   updateArka(dt) {
     const h = this.hero, X = h.x;
     for (const c of this.calls) if (!c.done && X >= c.x) { c.done = true; this.say(c.who, c.text); }
-    for (const a of this.airRuns) if (!a.done && X >= a.x) { a.done = true; this.enemies.push(new StrafePlane(this, a.dir, !!a.bomber)); Banner.set('طيارة معادية — اتحرك!', 1.2); }
+    for (const a of this.airRuns) if (!a.done && X >= a.x) { a.done = true; this.enemies.push(new StrafePlane(this, a.dir, !!a.bomber, a.raid || null)); if (!a.raid) Banner.set('طيارة معادية — اتحرك!', 1.2); }
     const hn = this.hanna;
     if (hn && !hn.used && Math.abs(X - hn.x) < 30 && h.alive) {
       hn.used = true; this.say('hanna', 'خد دي يا بطل — سلاح وذخيرة ومولوتوف!', 3.6); Snd.ok();
@@ -4236,9 +4298,10 @@ SCENES.S11 = {
       if (s.kind === 'barrel' && !s.fuse && s.hits >= COVER_HP.barrel * 0.7) { s.fuse = true; Snd.tone(900, 0.12, 'square', 0.04, -300); this.timers.push({ t: 0.9, fn: () => this.hitCover(s, true) }); }
       if (s.hits < COVER_HP[s.kind]) return;
     }
-    s.burst = true; Snd.hit(); this.shake = Math.max(this.shake, 3); FX.ring(s.cx, s.y + s.h / 2, 22, '#d9c08c', 0.3);
+    s.burst = true; Snd.hit(); this.shake = Math.max(this.shake, s.kind === 'barrel' ? 4 : 2); this.startle(s.cx, 120);
+    this.spawnDebris(COVER_PIECES[s.kind] || ['d_planks'], s.cx, s.y + s.h / 2, 3, 0.55);   // real 1940s alley debris: planks / sand / plate / barrel scrap FX.ring(s.cx, s.y + s.h / 2, 22, '#d9c08c', 0.3);
     const [c1, c2] = COVER_DEBRIS[s.kind]; for (let i = 0; i < 12; i++) FX.add({ k: 'p', x: s.cx + rnd(-s.w / 2, s.w / 2), y: s.y + rnd(0, s.h), vx: rnd(-90, 90), vy: rnd(-150, -30), col: i % 2 ? c1 : c2, d: 0.7 });
-    if (s.kind === 'crate') this.dropSupply(s.cx, s.y + s.h / 2, 0.55);
+    this.dropSupply(s.cx, s.y + s.h / 2, COVER_DROP[s.kind] || 0);   // crates mostly drop supplies, barrels / barricades / sandbags sometimes
     if (s.kind === 'barrel') this.blast(s.cx, s.y + s.h / 2, 46, 60, null, false);   // oil barrels are explosive: hurts enemies AND heroes, chains into neighbours
   },
   drawHazards() {
@@ -4305,6 +4368,7 @@ SCENES.S11 = {
   },
   pointInSolid(x, y) { for (const s of this.solids) if (!s.oneWay && !s.gone && !s.burst && x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h) return s; return null; },
   blast(x, y, r, dmg, owner, fromHero) {
+    this.startle(x, r * 2.4); this.shake = Math.max(this.shake, r >= 40 ? 4 : 2);
     for (const e of this.hostiles()) { const b = e.box(), cx = b.x + b.w / 2, cy = b.y + b.h / 2, d = dist(x, y, cx, cy); if (d <= r + b.w / 2) { const was = e.alive; e.takeDamage(dmg * (1 - 0.4 * clamp(d / r, 0, 1)), 0, x, y, true); e.knock && e.knock(Math.sign(cx - x) * 120, -120); if (owner && owner.stats) { owner.stats.dmg += dmg; if (was && !e.alive) this.onKill(e, owner); } } }
     if (!fromHero) for (const hh of this.heroes) if (hh.alive && dist(x, y, hh.x, hh.y - 14) < r) hh.takeDamage(15, 1);
     for (const rl of this.rollers || []) if (!rl.done && Math.abs(rl.x - x) < r + 8) this.breakRoller(rl);
@@ -4396,6 +4460,7 @@ SCENES.S11 = {
     this.updateBullets(dt); this.updateLobs(dt); this.updateHostages(dt); this.updateActors(dt);
     for (const p of this.puddles) { p.t -= dt; for (const e of this.hostiles()) if (Math.abs(e.x - p.x) < 34 && e.onGround) e.slowFor(0.45, 0.3); }
     this.puddles = this.puddles.filter(p => p.t > 0);
+    this.updateWar(dt);
     for (const m of this.markers) m.t += dt; this.markers = this.markers.filter(m => m.t < m.d);
     for (const tm of this.timers) { tm.t -= dt; if (tm.t <= 0 && !tm.done) { tm.done = true; tm.fn(); } } this.timers = this.timers.filter(t => !t.done);
     FX.update(dt);
@@ -4416,8 +4481,8 @@ SCENES.S11 = {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
       if (b.rocket && Math.random() < 0.9) FX.add({ k: 'p', x: b.x - b.vx * 0.012, y: b.y - b.vy * 0.012, vx: rnd(-25, 25), vy: rnd(-25, 25), col: pick(['#ffd24d', '#ff9926', '#a8a8a8']), d: 0.3 });
       if (b.flame) { b.vx *= 0.96; b.vy = b.vy * 0.96 - 40 * dt; }
-      if (b.y > GROUND + 2) { b.life = 0; FX.spark(b.x, GROUND, '#cccccc'); continue; }
-      { const so = this.pointInSolid(b.x, b.y); if (so) { b.life = 0; FX.spark(b.x, b.y, '#d9c08c'); if (so.kind === 'coop' && b.team === 0) this.hitCoop(so); if (COVER_KEY[so.kind]) this.hitCover(so); if (so.kind === 'brk' && b.team === 0) { so.hits = (so.hits || 0) + 1; if (so.hits >= 16) this.smash(so, b.owner); } continue; } }
+      if (b.y > GROUND + 2) { b.life = 0; FX.spark(b.x, GROUND, '#cccccc'); this.dust(b.x, GROUND, 2); continue; }
+      { const so = this.pointInSolid(b.x, b.y); if (so) { b.life = 0; FX.spark(b.x, b.y, '#d9c08c'); this.chips(b.x, b.y, so.kind); if (so.kind === 'coop' && b.team === 0) this.hitCoop(so); if (COVER_KEY[so.kind]) this.hitCover(so); if (so.kind === 'brk' && b.team === 0) { so.hits = (so.hits || 0) + 1; if (so.hits >= 16) this.smash(so, b.owner); } continue; } }
       if (b.team === 0) {
         for (const e of this.hostiles()) {
           if (b.hit.includes(e)) continue;
@@ -4465,7 +4530,7 @@ SCENES.S11 = {
         l.done = true;
         const LK = LOB_KINDS[l.kind] || LOB_KINDS.bottle, r = LK.r, dmg = LK.dmg;
         for (const h of this.heroes) if (h.alive && Math.abs(h.x - l.x) < r && l.y > h.y - 40) h.takeDamage(dmg, 1);
-        FX.ring(l.x, Math.min(l.y, this.floorY ? this.floorY : GROUND - 2), r, LK.ring); Snd.hit(); if (LK.boom) FX.boom(l.x, Math.min(l.y, this.floorY || GROUND), r * 0.6);
+        FX.ring(l.x, Math.min(l.y, this.floorY ? this.floorY : GROUND - 2), r, LK.ring); Snd.hit(); if (LK.shake) this.shake = Math.max(this.shake, LK.shake); this.startle(l.x, 160); if (LK.xs) FX.xs(l.x, Math.min(l.y, this.floorY || GROUND) + 3, LK.xs, 0.8, Math.max(0.6, r / 34 * 1.15)); else if (LK.boom) FX.boom(l.x, Math.min(l.y, this.floorY || GROUND), r * 0.6);
         for (let i = 0; i < 6; i++) FX.add({ k: 'p', x: l.x, y: l.y - 4, vx: rnd(-60, 60), vy: rnd(-120, -30), col: LK.col, d: 0.5 });
       }
     }
@@ -4517,12 +4582,14 @@ SCENES.S11 = {
         } else if (p.kind === 'gas') { const VA = p.big && vehArt(); if (VA) { shadowOval(p.x, GROUND, 12, 2); drawSpr(VA.prop('butane', 38), p.x, GROUND + 1); } else blit(SS ? (SS.gasRed || SS.gasBlue) : SPR.barrel, p.x, GROUND); } else blit(SS ? SS.jar : SPR.jar, p.x, GROUND);
       }
     }
-    this.drawHazards();
+    this.drawHazards(); this.drawWrecks();
     for (const hs of this.hostages) this.drawHostage(hs);
     for (const pk of this.pickups) this.drawPickup(pk);
     drawRollers(this); this.drawActors(); this.drawHanna();
     const ds = [...this.enemies, this.boss.active || this.boss.alive ? this.boss : null, this.tuk && !this.tuk.gone ? this.tuk : null, ...this.heroes.slice().reverse()].filter(Boolean);
+    for (const e of this.enemies) if (e.drawTele) e.drawTele();
     for (const e of ds) e.draw();
+    this.drawDebris();
     if (this.boss.active && this.boss.alive) drawTelegraph(this.boss);
     this.drawProjectiles(SS);
     FX.draw();
@@ -4539,7 +4606,60 @@ SCENES.S11 = {
       else { R(ctx, b.x - 2, b.y - 1, 4, 3, '#ff5940'); R(ctx, b.x - 1, b.y, 2, 1, '#ffe080'); }
     }
     for (const g of this.grenades) { ctx.save(); ctx.translate(Math.round(g.x), Math.round(g.y)); ctx.rotate(g.t * 10); if (SS) ctx.drawImage(SS.gasBlue, -SS.gasBlue.width / 2, -SS.gasBlue.height / 2); else R(ctx, -3, -5, 6, 10, '#d9331a'); ctx.restore(); }
-    for (const l of this.enemyLobs) { ctx.save(); ctx.translate(Math.round(l.x), Math.round(l.y)); ctx.rotate(l.t * 9); const FS = fxSprites(); if (l.kind === 'rocket' && FS) { ctx.rotate(-l.t * 9 + Math.atan2(l.vy, l.vx)); ctx.drawImage(FS.rocket, -FS.rocket.width * 0.65, -FS.rocket.height / 2); } else if (l.kind === 'bottle' && FS) ctx.drawImage(FS.bottle, -FS.bottle.width / 2, -FS.bottle.height / 2); else if (l.kind === 'crate') { if (SS) ctx.drawImage(SS.crate, -SS.crate.width / 2, -SS.crate.height / 2); else R(ctx, -6, -6, 12, 12, '#8c6133'); } else if (l.kind === 'rubble') { R(ctx, -5, -4, 10, 8, '#7d756b'); R(ctx, -5, -4, 10, 2, '#a39a8c'); R(ctx, -2, -1, 4, 4, '#5a544c'); } else if (l.kind === 'wrench') { R(ctx, -6, -1, 12, 3, '#9aa0a6'); R(ctx, -7, -3, 4, 7, '#c3c8cc'); } else if (l.kind === 'rocket') { ctx.rotate(-l.t * 9 + Math.atan2(l.vy, l.vx) + l.t * 9); R(ctx, -7, -2, 12, 4, '#6b705c'); R(ctx, 4, -2, 3, 4, '#d9503a'); R(ctx, -9, -1, 3, 2, '#ffb84d'); } else if (l.kind === 'grenade') { disc(ctx, 0, 0, 3.5, '#3d4a2c'); R(ctx, -1, -6, 2, 3, '#c9c9c9'); } else { R(ctx, -3, -3, 6, 6, '#3f5a2b'); R(ctx, -2, -2, 4, 2, '#6f8f4a'); R(ctx, -1, -5, 2, 2, '#c7c7c7'); } ctx.restore(); }
+    for (const l of this.enemyLobs) { if (l.kind === 'bomb' || l.kind === 'dynamite') { drawAirLob(l); continue; } ctx.save(); ctx.translate(Math.round(l.x), Math.round(l.y)); ctx.rotate(l.t * 9); const FS = fxSprites(); if (l.kind === 'rocket' && FS) { ctx.rotate(-l.t * 9 + Math.atan2(l.vy, l.vx)); ctx.drawImage(FS.rocket, -FS.rocket.width * 0.65, -FS.rocket.height / 2); } else if (l.kind === 'bottle' && FS) ctx.drawImage(FS.bottle, -FS.bottle.width / 2, -FS.bottle.height / 2); else if (l.kind === 'crate') { if (SS) ctx.drawImage(SS.crate, -SS.crate.width / 2, -SS.crate.height / 2); else R(ctx, -6, -6, 12, 12, '#8c6133'); } else if (l.kind === 'rubble') { R(ctx, -5, -4, 10, 8, '#7d756b'); R(ctx, -5, -4, 10, 2, '#a39a8c'); R(ctx, -2, -1, 4, 4, '#5a544c'); } else if (l.kind === 'wrench') { R(ctx, -6, -1, 12, 3, '#9aa0a6'); R(ctx, -7, -3, 4, 7, '#c3c8cc'); } else if (l.kind === 'rocket') { ctx.rotate(-l.t * 9 + Math.atan2(l.vy, l.vx) + l.t * 9); R(ctx, -7, -2, 12, 4, '#6b705c'); R(ctx, 4, -2, 3, 4, '#d9503a'); R(ctx, -9, -1, 3, 2, '#ffb84d'); } else if (l.kind === 'grenade') { disc(ctx, 0, 0, 3.5, '#3d4a2c'); R(ctx, -1, -6, 2, 3, '#c9c9c9'); } else { R(ctx, -3, -3, 6, 6, '#3f5a2b'); R(ctx, -2, -2, 4, 2, '#6f8f4a'); R(ctx, -1, -5, 2, 2, '#c7c7c7'); } ctx.restore(); }
+  },
+  // ---- surface impacts: dust off the street, chips / sand / sparks off cover
+  dust(x, y, n = 3, col = '#b9a982') { for (let i = 0; i < n; i++) if (Math.random() < 0.7) FX.add({ k: 'p', x: x + rnd(-3, 3), y: y - 1, vx: rnd(-26, 26), vy: rnd(-48, -16), col, d: rnd(0.25, 0.45) }); },
+  chips(x, y, kind) {
+    const C = { crate: ['#c8964a', '#8a5a32'], sandbag: ['#d9c08c', '#b89a62'], barricade: ['#8a8f94', '#6b4a2b'], barrel: ['#ffb347', '#b05a35'] }[kind] || ['#ccc', '#999'];
+    for (let i = 0; i < 3; i++) FX.add({ k: 'p', x: x + rnd(-2, 2), y: y + rnd(-2, 2), vx: rnd(-55, 55), vy: rnd(-70, -15), col: C[i % 2], d: rnd(0.25, 0.45) });
+    if (kind === 'sandbag') this.dust(x, y + 2, 2, '#d9c08c');
+  },
+  // ---- startled alley birds: perched flocks take off when something blows up nearby or a hero walks up
+  startle(x, r = 140) { if (this.birds) for (const b of this.birds) if (b.st === 'perch' && Math.abs(b.x - x) < r) this.flush(b); },
+  flush(b) { b.st = 'fly'; b.t = 0; const d = Math.random() < 0.5 ? -1 : 1; b.vx = d * rnd(35, 90); b.vy = rnd(-120, -75); b.f = d; },
+  updateBirds(dt) {
+    if (!this.birds) return;
+    for (const b of this.birds) {
+      b.t += dt;
+      if (b.st === 'perch') { const h = this.nearestHero(b.x); if (h && Math.abs(h.x - b.x) < 52 && Math.abs(h.y - b.py) < 90) this.flush(b); }
+      else { b.x += b.vx * dt; b.y += b.vy * dt; b.vy -= 18 * dt; if (b.y < -24 || b.x < this.cam - 80 || b.x > this.cam + W + 80) b.done = true; }
+    }
+    this.birds = this.birds.filter(b => !b.done);
+  },
+  drawBirds() {
+    for (const b of this.birds || []) {
+      const x = Math.round(b.x), y = Math.round(b.y); if (x < this.cam - 10 || x > this.cam + W + 10) continue; const c = b.c, f = b.f || 1;
+      if (b.st === 'perch') { const bob = Math.floor(this.t * 3 + b.ph) % 2; R(ctx, x - 3, y - 4, 6, 3, c); R(ctx, x - 3 * f - (f > 0 ? 1 : 0), y - 3, 2, 2, '#6b6f73'); R(ctx, x + 2 * f, y - 6 + bob, 2, 2, c); R(ctx, x + 3 * f, y - 5 + bob, 1, 1, '#e0a030'); R(ctx, x - 1, y - 1, 1, 1, '#c9a14a'); R(ctx, x + 1, y - 1, 1, 1, '#c9a14a'); }
+      else { const fl = Math.floor(b.t * 16) % 2; R(ctx, x - 2, y - 2, 4, 2, c); R(ctx, x + 2 * f, y - 3, 2, 2, c); if (fl) { R(ctx, x - 3, y - 6, 2, 4, '#a9adb2'); R(ctx, x + 1, y - 6, 2, 4, '#a9adb2'); } else { R(ctx, x - 5, y - 1, 3, 1, '#a9adb2'); R(ctx, x + 2, y - 1, 3, 1, '#a9adb2'); } }
+    }
+  },
+  // ---- persistent wrecks (vehicle / aircraft decals) and flying boss debris
+  addWreck(w) { this.wrecks.push(w); if (this.wrecks.length > 10) this.wrecks.shift(); },
+  spawnDebris(keys, x, y, n = keys.length, pw = 1) {
+    for (let i = 0; i < n; i++) { const k = keys[i % keys.length], smoke = k.indexOf('smoke') > 0; this.debris.push({ k, x: x + rnd(-14, 14), y: y + rnd(-10, 10), vx: rnd(-150, 150) * pw * (smoke ? 0.25 : 1), vy: smoke ? -20 : rnd(-260, -90) * pw, r: rnd(0, 6), vr: smoke ? 0 : rnd(-9, 9), t: 0, life: smoke ? 1.7 : rnd(4, 6), smoke, rest: false }); }
+    if (this.debris.length > 70) this.debris.splice(0, this.debris.length - 70);
+  },
+  updateWar(dt) {
+    this.updateBirds(dt);
+    for (const w of this.wrecks) { w.t += dt; if (w.t < 7 && w.t > 0.4 && ((w.smk = (w.smk || 0) - dt) < 0)) { w.smk = 0.24; FX.add({ k: 'p', x: w.x + rnd(-8, 8), y: GROUND - 16, vx: rnd(-6, 6), vy: rnd(-40, -18), col: pick(['#555', '#777', '#3a3a3a']), d: 0.8 }); } }
+    this.wrecks = this.wrecks.filter(w => w.x > this.cam - 260);
+    for (const p of this.debris) {
+      p.t += dt;
+      if (p.smoke) { p.y += p.vy * dt; p.x += p.vx * dt; continue; }
+      if (p.rest) continue;
+      p.vy += GRAV * 0.9 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt;
+      if (p.y >= GROUND - 1) { p.y = GROUND - 1; if (Math.abs(p.vy) > 70) { p.vy = -p.vy * 0.35; p.vx *= 0.6; p.vr *= 0.5; } else { p.rest = true; p.vx = p.vr = p.vy = 0; } }
+    }
+    this.debris = this.debris.filter(p => p.t < p.life);
+  },
+  drawWrecks() { this.drawBirds(); for (const w of this.wrecks) { const a = clamp((w.t - 0.3) / 0.5, 0, 1); if (a <= 0) continue; WAR.draw('war', w.k, w.x, GROUND, w.f, { a }); } },
+  drawDebris() {
+    for (const p of this.debris) {
+      const r = WAR.beast.r[p.k]; if (!r) continue;
+      if (p.smoke) { const u = p.t / p.life; WAR.draw('beast', p.k, p.x, p.y, 1, { a: 0.8 * (1 - u), sx: 1 + u * 1.2, sy: 1 + u * 1.2, piv: r[3] / 2 }); }
+      else WAR.draw('beast', p.k, p.x, p.y, 1, { rot: p.r, piv: r[3] / 2, a: clamp((p.life - p.t) / 1.0, 0, 1) });
+    }
   },
   drawHostage(hs) {
     if (hs.state === 'gone') return;
@@ -6222,7 +6342,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.HS = { PRE, Assets, PIN, pinSpr, Settings, SettingsUI, Sky, uiCache, openSettings, nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
+window.HS = { StrafePlane, WarVehicle, AlleyBeast, WAR, PRE, Assets, PIN, pinSpr, Settings, SettingsUI, Sky, uiCache, openSettings, nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
 })();
 </script>
 </body>
