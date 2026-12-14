@@ -514,7 +514,7 @@ const REGIONS = [
   { id: 'nubian', ar: 'النوبة', en: 'NUBIA', col: '#bf9933', mods: { cd: 0.82, power: 1.15, dmg: 0.95 } },
 ];
 const STAGES = [
-  { id: '1-1', ar: 'مدخل الحارة', en: 'ALLEY ENTRANCE', mission: 'ALLEY ENTRANCE', boss: 'وحش الحارة', pos: [80, 206], play: 'S11', par: 180, obj: 'RESCUE THE HOSTAGES / DEFEAT THE MARSHAL' },
+  { id: '1-1', ar: 'مدخل الحارة', en: 'ALLEY ENTRANCE', mission: 'ALLEY ENTRANCE', boss: 'وحش الحارة', pos: [80, 206], play: 'S11', par: 420, obj: 'RESCUE THE HOSTAGES / DEFEAT THE MARSHAL' },
   { id: '1-2', ar: 'سوق الجمعة', en: 'FRIDAY MARKET', mission: 'SOUQ EL-GOMAA', boss: 'المعلم شاهين', pos: [147, 160], play: 'S11', par: 210, obj: 'CLEAR THE MARKET / SEARCH FOR INTEL' },
   { id: '1-3', ar: 'سطوح السيدة', en: 'SAYEDA ROOFTOPS', mission: 'SAYEDA ROOFTOPS', boss: 'الونش', pos: [210, 158], play: 'S11', par: 220, obj: 'CROSS THE ROOFTOPS / TAKE OUT THE SNIPERS' },
   { id: '1-4', ar: 'ورشة السبتية', en: 'SABTEYA WORKSHOP', mission: 'SABTEYA SCRAPYARD', boss: 'الأسطى حنكش', pos: [263, 109], play: 'S11', par: 230, obj: 'BLOW THE STASH / BREAK THE SHIELD' },
@@ -1139,7 +1139,7 @@ function heroCardArt(role, region) {
 }
 
 // ================================================================ SETTINGS · SUNSET FILTER · PIXEL SKY · UI SPRITE SHEET · LOGO
-const SET_DEF = { music: 0.8, sfx: 0.9, voice: true, sunset: true, sky: true, crt: true };
+const SET_DEF = { music: 0.8, sfx: 0.9, voice: true, sunset: true, sky: true, crt: false };
 const Settings = {
   v: Object.assign({}, SET_DEF),
   load() { try { const o = JSON.parse(localStorage.getItem('arka_settings') || 'null'); if (o) for (const k in SET_DEF) if (typeof o[k] === typeof SET_DEF[k]) this.v[k] = o[k]; } catch (_) { } this.v.music = clamp(this.v.music, 0, 1); this.v.sfx = clamp(this.v.sfx, 0, 1); },
@@ -1274,9 +1274,9 @@ function sunsetFilter() {
   sunsetDone = true; if (!Settings.v.sunset) return;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#ff7a1a'); g.addColorStop(1, '#ff9933');
-  ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.3; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);          // golden-hour tint
-  ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.22; ctx.fillStyle = '#ff5500'; ctx.fillRect(0, 0, W, H); // warm burn
-  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.07; ctx.fillStyle = '#ff9933'; ctx.fillRect(0, 0, W, H);
+  const k = (PLX.ready() && sceneName === 'S11' && currentStage === 1) ? 0.4 : 1;   // the 1-1 layer art already carries its own sunset: only a whisper of grade on top
+  ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.12 * k; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);          // golden-hour tint (light: keeps pixel colours clean)
+  ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.10 * k; ctx.fillStyle = '#ff5500'; ctx.fillRect(0, 0, W, H);
   ctx.restore();
 }
 
@@ -3248,20 +3248,23 @@ function drawSkyLife(art, off, cam, t, sx) {   // everything animated in the sky
 }
 // ---- STAGE 1-1 five-layer parallax (sky · far horizon · midground · rooftops · ground). Each strip is scaled once to its target height (nearest), mirror-tiled so the wrap is seamless, scrolled at an integer offset.
 const PLX = {
-  L: [['assets/layers/l1.png', 0, 206, 0.03], ['assets/layers/l2.png', 108, 100, 0.10], ['assets/layers/l3.png', 112, 128, 0.26], ['assets/layers/l4.png', 118, 130, 0.5], ['assets/layers/l5.png', 200, 70, 1]].map(([src, y, h, par]) => ({ im: optImg(src), y, h, par, c: null })),
+  // [file, top y, scale]: one uniform texel density for the four scenery layers (1.25x), sky 2x; every layer is bottom-anchored so nothing floats or is cropped by the screen edge
+  // z-order (back -> front): sky · moving clouds · far horizon · midground · rooftops · ground/foreground. Heroes, enemies, props and the HUD are drawn after this, so no layer can paint over gameplay.
+  L: [['assets/layers/l1.png', 0, 2, 0.03], ['assets/layers/l2.png', 78, 1.25, 0.10], ['assets/layers/l3.png', 104, 1.25, 0.26], ['assets/layers/l4.png', 128, 1.25, 0.5], ['assets/layers/l5.png', 142, 1.25, 1]].map(([src, y, sc, par]) => ({ im: optImg(src), y, sc, par, c: null })),
   ready() { return this.L.every(l => l.im && l.im.ok); },
-  build(l) { const w = Math.round(l.im.width * l.h / l.im.height), [c, g] = mk(w * 2, l.h); g.imageSmoothingEnabled = false; g.drawImage(l.im, 0, 0, w, l.h); g.save(); g.translate(w * 2, 0); g.scale(-1, 1); g.drawImage(l.im, 0, 0, w, l.h); g.restore(); l.c = c; l.w = w; },
+  build(l) { const w = Math.round(l.im.width * l.sc), h = Math.round(l.im.height * l.sc), [c, g] = mk(w * 2, h); g.imageSmoothingEnabled = false; g.drawImage(l.im, 0, 0, w, h); g.save(); g.translate(w * 2, 0); g.scale(-1, 1); g.drawImage(l.im, 0, 0, w, h); g.restore(); l.c = c; l.w = w; l.h = h; },
   draw(sx, cam) {
     ctx.imageSmoothingEnabled = false;
-    for (const l of this.L) {
+    this.L.forEach((l, i) => {
       if (!l.c) this.build(l);
-      const tw = l.w * 2, o = -(Math.floor((cam || 0) * l.par) % tw);   // integer camera snapping
-      for (let x = o; x < W; x += tw) ctx.drawImage(l.c, Math.round(x + sx), l.y);
-    }
+      const tw = l.w * 2, o = -(Math.floor((cam || 0) * l.par) % tw), y = i === 0 ? 0 : Math.round(l.y);   // integer camera snapping; mirror-tiled so the wrap is seamless
+      for (let x = o; x < W; x += tw) ctx.drawImage(l.c, Math.round(x + sx), y);
+      if (i === 0) Sky.clouds(ctx, cam, 0.5, 4, 80, null, true);   // clouds live between the sky and the buildings, never over them
+    });
   },
 };
 function bgAlley(sx, cam) {
-  if (PLX.ready()) { PLX.draw(sx, cam); Sky.clouds(ctx, cam, 0.5, 4, 70, null, true); drawAlleyLight(cam, performance.now() / 1000); R(ctx, 0, GY + 18, W, 1, 'rgba(60,40,28,0.2)'); return; }
+  if (PLX.ready()) { PLX.draw(sx, cam); return; }
   const nb = alleyBGArt(); if (!nb) return bgAlleyOld(sx, cam);
   const t = performance.now() / 1000, off = Math.round(Math.min(cam || 0, ARENA_L) * nb.f);
   ctx.drawImage(nb.scene, clamp(-off + sx, Math.min(0, W - nb.scene.width), 0), 0);   // shake can never expose a bare edge
@@ -3339,6 +3342,7 @@ const STAGE_CONFIGS = {
 function renderStageBackground(g, cam, sx = 0) {
   const cfg = STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]; if (cfg.bg !== bgAlley) Sky.clouds(ctx, cam, 0.5, 4, 110, null, true);
   cfg.bg(sx, cam);
+  if (cfg.bg === bgAlley && PLX.ready()) return;   // layer art is final: no cream veil over it
   ctx.fillStyle = 'rgba(244,239,230,' + (cfg.veil || 0.16) + ')'; ctx.fillRect(0, 0, W, H);   // cream veil: backdrop sits softer than characters, props and bullets
   ctx.fillStyle = 'rgba(244,239,230,0.07)'; ctx.fillRect(0, GY, W, H - GY);
 }
@@ -3858,7 +3862,7 @@ function drawTelegraph(b) {   // readable wind-up: red floor strip + alert mark 
 }
 const SIDE_CFG = {};
 SIDE_CFG['1-1'] = {
-  theme: null, mission: true, sub: 'استرجع مسروقات الحارة وحرر الأهالي', title: '1-1  مدخل الحارة  —  MISSION START!', bossName: 'وحش الحارة', boss: () => new AlleyBeast(2600),
+  theme: null, clock: 270, mission: true, sub: 'استرجع مسروقات الحارة وحرر الأهالي', title: '1-1  مدخل الحارة  —  MISSION START!', bossName: 'وحش الحارة', boss: () => new AlleyBeast(2600),
   layout(sc, H) {
     const AL = alleyArt();
     const NA = nsArt(), cov = (kind, x) => { const d = NA ? NA.obs[kind] : { w: Math.round(NS_OBS[kind].h * 1.4), h: NS_OBS[kind].h }; H.box(kind, x, d.w, d.h); };
@@ -3951,7 +3955,7 @@ SIDE_CFG['1-5'] = {
 
 // ---- real-time lighting & colour grading over the WHOLE canvas ([F] cycles) -------------------------------------------
 const GRADES = [
-  { id: 'CLASSIC', ar: 'الأصلي', filter: 'brightness(1) contrast(1.05)' },
+  { id: 'CLASSIC', ar: 'الأصلي', filter: 'none' },
   { id: 'GOLDEN SUNSET', ar: 'غروب القاهرة', filter: 'sepia(0.22) saturate(1.25) brightness(1.02)' },
   { id: 'LANTERN NIGHT', ar: 'ليل الحارة', filter: 'none' },
   { id: 'SANDSTORM', ar: 'عاصفة ترابية', filter: 'none' },
@@ -4004,7 +4008,7 @@ SCENES.S11 = {
     this.members = this.heroes;
     this.enemies = [];
     this.boss = C.boss();
-    this.bossStarted = false; this.bossIntro = 0; this.clock = 60; this.clockT = 0;
+    this.bossStarted = false; this.bossIntro = 0; this.stageClock = !!C.clock; this.clock = C.clock || 60; this.clockT = 0;   // 1-1: one stage clock that spans 3 alley zones + the ambush boss zone
     this.bossUI = { on: false, name: C.bossName, hp: 1, max: 1, phase: 1 };
     this.wali = makeWali(); this.cameo = makeCameo(); this.calls = []; this.callouts = []; this.cont = null; this.airRuns = []; this.hanna = null; this.scrap = 0; this.medals = 0;
     const SS = SPR.sheet;
@@ -4300,13 +4304,13 @@ SCENES.S11 = {
       if (VEH_KINDS[k]) { this.enemies.push(new WarVehicle(this, k)); Banner.set(k === 'tank' ? 'دبابة قدّامك!' : k === 'truck' ? 'عربية جنود!' : 'عربية مدرّعة!', 1.1); Snd.boom && Snd.boom(); }
       else if (side === 'A') this.spawnAt(k, off, GROUND - lvl); else this.spawn(k, side === 'R' ? this.cam + W + 20 + Math.min(off, 40) : this.cam - 20 - Math.min(off, 40));
     }
-    if (this.lock) { this.lock.t += dt; if (!this.spawnQ.length && !this.enemies.some(e => e.alive) || this.lock.t > 45) { this.lock = null; this.clock = 60; this.clockT = 0; if (!this.bossStarted) { this.camMax = WORLD_W - W; this.goT = 2.6; Snd.ok && Snd.ok(); } } }
+    if (this.lock) { this.lock.t += dt; if (!this.spawnQ.length && !this.enemies.some(e => e.alive) || this.lock.t > 45) { this.lock = null; if (!this.stageClock) { this.clock = 60; this.clockT = 0; } if (!this.bossStarted) { this.camMax = WORLD_W - W; this.goT = 2.6; Snd.ok && Snd.ok(); } } }
     for (const e of this.enemies) e.update(dt, this);
     this.enemies = this.enemies.filter(e => (e.alive || e.deadT < 1.8) && e.x > this.cam - 120);
     this.boss.update(dt, this); this.updateRollers(dt);
     // boss arena
     if (!this.bossStarted && h.x >= ARENA_L + 40) {
-      this.bossStarted = true; this.camMin = this.camMax = ARENA_L; this.boss.x = WORLD_W - 140; this.boss.facing = -1; this.bossIntro = 1.2; this.clock = 60; this.clockT = 0; Banner.set('WARNING!', 1.2); Snd.boom && Snd.boom(); Voice.play('borai'); this.bossUI.on = true;   // intro never blocks the player
+      this.bossStarted = true; this.camMin = this.camMax = ARENA_L; this.boss.x = WORLD_W - 140; this.boss.facing = -1; this.bossIntro = 1.2; this.clock = this.stageClock ? Math.max(this.clock, 90) : 60; this.clockT = 0; Banner.set('WARNING!', 1.2); Snd.boom && Snd.boom(); Voice.play('borai'); this.bossUI.on = true;   // intro never blocks the player
     }
     if (this.bossIntro > 0) { this.bossIntro -= dt; if (this.bossIntro <= 0) { this.bossIntro = 0; this.boss.activate(); } }
     if (!this.finished && !(this.bossIntro > 0) && this.clock > 0) { this.clockT = (this.clockT || 0) + dt; if (this.clockT >= 1.6) { this.clockT -= 1.6; this.clock--; } }   // arcade timer, ~1.6 s a tick
