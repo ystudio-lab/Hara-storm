@@ -515,7 +515,7 @@ const REGIONS = [
 ];
 const STAGES = [
   { id: '1-1', ar: 'مدخل الحارة', en: 'ALLEY ENTRANCE', mission: 'ALLEY ENTRANCE', boss: 'وحش الحارة', pos: [80, 206], play: 'S11', par: 420, obj: 'RESCUE THE HOSTAGES / DEFEAT THE MARSHAL' },
-  { id: '1-2', ar: 'سوق الجمعة', en: 'FRIDAY MARKET', mission: 'SOUQ EL-GOMAA', boss: 'المعلم شاهين', pos: [147, 160], play: 'S11', par: 210, obj: 'CLEAR THE MARKET / SEARCH FOR INTEL' },
+  { id: '1-2', ar: 'أطراف الصحراء والمعسكر', en: 'DESERT OUTSKIRTS', mission: 'DESERT OUTSKIRTS & CAMP', boss: 'قائد المعسكر شاهين', pos: [147, 160], play: 'S11', par: 210, obj: 'CROSS THE TRENCHES / RAID THE SUPPLY DEPOT' },
   { id: '1-3', ar: 'سطوح السيدة', en: 'SAYEDA ROOFTOPS', mission: 'SAYEDA ROOFTOPS', boss: 'الونش', pos: [210, 158], play: 'S11', par: 220, obj: 'CROSS THE ROOFTOPS / TAKE OUT THE SNIPERS' },
   { id: '1-4', ar: 'ورشة السبتية', en: 'SABTEYA WORKSHOP', mission: 'SABTEYA SCRAPYARD', boss: 'الأسطى حنكش', pos: [263, 109], play: 'S11', par: 230, obj: 'BLOW THE STASH / BREAK THE SHIELD' },
   { id: '1-5', ar: 'موقف شبرا', en: 'SHOBRA STATION', mission: 'MICROBUS STATION', boss: 'كبير الموقف', pos: [327, 124], play: 'S11', par: 240, obj: 'BREAK THE CHECKPOINT / STOP THE BUS' },
@@ -524,7 +524,7 @@ const STAGES = [
   { id: '1-8', ar: 'قلعة صلاح الدين', en: 'SALADIN CITADEL', mission: 'SALADIN CITADEL', boss: 'الونش', pos: [417, 110], play: 'S11', par: 240, obj: 'STORM THE CITADEL / FINAL SHOWDOWN' },
 ];
 // ---- STAGE LOCK: only 1-1 is live. Every other stage keeps its data (`engine`) but has play = null -> shows COMING SOON on the map, can't be unlocked, deployed, loaded or routed to.
-const LIVE_STAGES = ['1-1'];
+const LIVE_STAGES = ['1-1', '1-2'];
 STAGES.forEach(s => { if (!LIVE_STAGES.includes(s.id)) { s.engine = s.play; s.play = null; } });
 const stageById = id => STAGES.find(s => s.id === id);
 const isLive = id => LIVE_STAGES.includes(id);
@@ -1297,7 +1297,7 @@ function sunsetFilter() {
   sunsetDone = true; if (!Settings.v.sunset) return;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#ff7a1a'); g.addColorStop(1, '#ff9933');
-  const k = (PLX.ready() && sceneName === 'S11' && currentStage === 1) ? 0.4 : 1;   // the 1-1 layer art already carries its own sunset: only a whisper of grade on top
+  const k = (sceneName === 'S11' && (currentStage === 1 && PLX.ready() || currentStage === 2 && PLX2.ready())) ? 0.4 : 1;   // the 1-1 layer art already carries its own sunset: only a whisper of grade on top
   ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.12 * k; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);          // golden-hour tint (light: keeps pixel colours clean)
   ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.10 * k; ctx.fillStyle = '#ff5500'; ctx.fillRect(0, 0, W, H);
   ctx.restore();
@@ -3440,6 +3440,32 @@ const PLX = {
     });
   },
 };
+// ---- Stage 1-2 parallax: 3 environments x 5 layers (desert outskirts / frontline trenches / military camp), crossfaded by camera position. Same texel density, bottom-anchored, mirror-tiled, integer-snapped as PLX.
+const PLX2 = {
+  B1: 945, B2: 1890, FADE: 150,   // environment boundaries at 35% / 70% of WORLD_W (2700), fade band in world px
+  mkSet: env => [[`assets/stage2/${env}l1.png`, 0, 2, 0.03], [`assets/stage2/${env}l2.png`, 78, 1.25, 0.10], [`assets/stage2/${env}l3.png`, 102, 1.25, 0.26], [`assets/stage2/${env}l4.png`, 122, 1.25, 0.5], [`assets/stage2/${env}l5.png`, 142, 1.25, 1]]
+    .map(([src, y, sc, par]) => ({ im: optImg(src), y, sc, par, c: null, w: 0 })),
+  ready() { return Object.values(this.sets).every(L => L.every(l => l.im && l.im.ok)); },
+  drawSet(L, sx, cam, a) {
+    ctx.save(); ctx.globalAlpha = a; ctx.imageSmoothingEnabled = false;
+    L.forEach((l, i) => {
+      if (!l.c) PLX.build(l);
+      const tw = l.w * 2, o = -(Math.floor((cam || 0) * l.par) % tw), y = i === 0 ? 0 : Math.round(l.y);
+      for (let x = o; x < W; x += tw) ctx.drawImage(l.c, Math.round(x + sx), y);
+    });
+    ctx.restore();
+  },
+  draw(sx, cam) {
+    const cx = (cam || 0) + W / 2;   // blend on what the camera centre is looking at
+    const f = b => clamp((cx - (b - this.FADE / 2)) / this.FADE, 0, 1);
+    const t1 = f(this.B1), t2 = f(this.B2);
+    if (t2 > 0) { if (t2 < 1) this.drawSet(this.sets.e2, sx, cam, 1); this.drawSet(this.sets.e3, sx, cam, t2); }
+    else if (t1 > 0) { if (t1 < 1) this.drawSet(this.sets.e1, sx, cam, 1); this.drawSet(this.sets.e2, sx, cam, t1); }
+    else this.drawSet(this.sets.e1, sx, cam, 1);
+  },
+};
+PLX2.sets = { e1: PLX2.mkSet('e1'), e2: PLX2.mkSet('e2'), e3: PLX2.mkSet('e3') };
+function bgDesert(sx, cam) { if (PLX2.ready()) { PLX2.draw(sx, cam); return; } bgSheetStage(sx, cam); }
 function bgAlley(sx, cam) {
   if (PLX.ready()) { PLX.draw(sx, cam); return; }
   const nb = alleyBGArt(); if (!nb) return bgAlleyOld(sx, cam);
@@ -3511,7 +3537,7 @@ function alleyLaundry(p, t) {   // hittable washing line: sprite flutters betwee
 }
 const STAGE_CONFIGS = {
   1: { id: '1-1', name: 'مدخل الحارة', theme: null, bg: bgAlley, veil: 0.03, decor: ['lantern', 'cat', 'tea', 'balc'], solid: solidAlley, drawDecor: drawAlleyDecor, get crate() { const a = alleyArt(); return a ? { h1: 26, h2: 38, aspect: +a.asp.crate.toFixed(3) } : undefined; } },
-  2: { id: '1-2', name: 'سوق الجمعة', theme: 'souk', bg: bgSheetStage, fg: fgSouq, decor: ['lamp', 'cage'], solid: solidSouq, crate: { h1: 26, h2: 38, aspect: 1.32 }, boss: 'shahin' },
+  2: { id: '1-2', name: 'أطراف الصحراء والمعسكر', theme: null, bg: bgDesert, veil: 0.03, fg: fgNone, decor: [], solid: solidSouq, crate: { h1: 26, h2: 38, aspect: 1.32 }, boss: 'shahin' },
   3: { id: '1-3', name: 'سطوح السيدة', theme: 'roof', bg: bgSheetStage, fg: fgRoof, decor: ['tank'], solid: solidRoof, crate: { h1: 24, h2: 36, aspect: 1.53 }, boss: 'winch' },
   4: { id: '1-4', name: 'ورشة السبتية', theme: 'yard', bg: bgSheetStage, fg: fgNone, solid: solidWorkshop, crate: { h1: 26, h2: 38, aspect: 1.5 } },
   5: { id: '1-5', name: 'موقف الميكروباص', theme: 'station', bg: bgSheetStage, fg: fgNone, solid: solidStation, crate: { h1: 22, h2: 32, aspect: 2.4 }, boss: 'kabir' },
@@ -3520,6 +3546,7 @@ function renderStageBackground(g, cam, sx = 0) {
   const cfg = STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]; if (cfg.bg !== bgAlley) Sky.clouds(ctx, cam, 0.5, 4, 110, null, true);
   cfg.bg(sx, cam);
   if (cfg.bg === bgAlley && PLX.ready()) return;   // layer art is final: no cream veil over it
+  if (cfg.bg === bgDesert && PLX2.ready()) return;
   ctx.fillStyle = 'rgba(244,239,230,' + (cfg.veil || 0.16) + ')'; ctx.fillRect(0, 0, W, H);   // cream veil: backdrop sits softer than characters, props and bullets
   ctx.fillStyle = 'rgba(244,239,230,0.07)'; ctx.fillRect(0, GY, W, H - GY);
 }
@@ -4063,17 +4090,33 @@ SIDE_CFG['1-1'] = {
   },
 };
 SIDE_CFG['1-2'] = {
-  theme: 'souk', title: '1-2  سوق الجمعة  —  MISSION START!', bossName: 'المعلم شاهين', boss: () => new Shahin(2600),
-  layout(sc, H) {   // beats: scout · AWNING lock (lobbed bottles) · scout + TUKTUK pickup · TUKTUK lock (ram the stack) · scout · AWNING lock · scout
-    H.crate(250); H.box('gramo', 560, 28, 18); H.box('stall', 700, 46, 22);
-    H.awn(900); H.awn(1790);
-    H.tuk(1190); H.brk(1300);
-    H.box('stall', 2010, 46, 22); [190, 1950].forEach(x => H.decor('lamp', x)); H.prop('gas', 2080);
-    [430, 960, 1560, 2090].forEach(x => H.host(x));
-    sc.waves = [
-      [250, [['thug', 'R']]], [560, [['gunman', 'R'], ['thug', 'R', 40]]], [820, [['thug', 'R'], ['thrower', 'R', 60], ['thug', 'L']], 1],
-      [1100, [['seksak', 'R']]], [1380, [['gunman', 'R'], ['gunman', 'R', 60], ['thug', 'L']], 1], [1650, [['thug', 'R']]],
-      [1840, [['seksak', 'R'], ['thug', 'R', 30], ['thrower', 'R', 60], ['gunman', 'R', 90]], 1], [2060, [['gunman', 'R']]],
+  theme: null, clock: LEVEL1_CLOCK, title: '1-2  أطراف الصحراء والمعسكر  —  MISSION START!', bossName: 'قائد المعسكر شاهين', boss: () => new Shahin(2600),
+  layout(sc, H) {   // Env 1 desert outskirts (0-945): open skirmish + trucks · Env 2 frontline trenches (945-1890): sandbag nests, grenades, armour cover fire · Env 3 camp & depot (1890-arena): assault + final defense
+    const NA = nsArt(), cov = (kind, x) => { const d = NA ? NA.obs[kind] : { w: Math.round(NS_OBS[kind].h * 1.4), h: NS_OBS[kind].h }; H.box(kind, x, d.w, d.h); };
+    // E1: open sand - sparse rocks for cover, nothing man-made
+    [300, 700].forEach(x => cov('crate', x)); cov('barrel', 520);
+    // E2: trench line - sandbag parapets + foxhole ledges on the duckboards
+    [1020, 1250, 1510, 1760].forEach(x => cov('sandbag', x)); cov('barricade', 1380);
+    H.ledge(1130, 46, 70); H.ledge(1650, 50, 76);
+    // E3: camp & depot - crate stacks, fuel, watchtower ledge; the depot burns for points
+    [1960, 2150].forEach(x => cov('crate', x)); cov('barricade', 2060); cov('barrel', 2110);
+    [1930, 2190].forEach(x => H.prop('gas', x)); H.prop('jar', 2010);
+    H.ledge(2080, 56, 86);
+    [640, 1440, 2170].forEach(x => H.host(x));
+    H.lcrate(820, 'radio'); H.lcrate(1560, 'tv'); H.lcrate(2125, 'fan'); H.thief(1180, 'gold'); H.thief(2040, 'crate');
+    [[560, GROUND - 1], [1140, GROUND - 70], [1700, GROUND - 1], [2090, GROUND - 86], [2200, GROUND - 1]].forEach(([bx, by], i) => { for (let k = 0; k < 2 + (i % 2); k++) sc.birds.push({ x: bx + k * 9, y: by, py: by, st: 'perch', t: rnd(0, 2) }); });
+    sc.calls = [
+      { x: 40, who: 'wali', text: 'الصحرا مكشوفة — خليك قريب من الصخور!' }, { x: 560, who: 'hanna', text: 'عربيات جاية من بعيد، جهّز نفسك!' },
+      { x: 980, who: 'wali', text: 'الخنادق قدّامك — انزل واستخبّى ورا الشكاير!' }, { x: 1320, who: 'hanna', text: 'قنابل من الحفر — خلّي عينك فوق!' },
+      { x: 1620, who: 'wali', text: 'مدفع بيغطي عليهم — فجّره الأول!' }, { x: 1900, who: 'wali', text: 'المعسكر أهو — اكسر المخزن وولّعها!' },
+      { x: 2130, who: 'hanna', text: 'قائد المعسكر صاحي — خلّي بالك!' }];
+    sc.airRuns = [{ x: 760, dir: -1 }, { x: 1350, dir: 1, raid: ['strafe', 'bomb', 'strafe'] }, { x: 1700, dir: -1, bomber: true }, { x: 2000, dir: 1, raid: ['bomb', 'strafe', 'bomb'] }];
+    sc.hanna = { x: 1470, used: false };
+    sc.waves = [   // E1: scouts + troop trucks in the open · E2: trench ambushes under thrower + tank cover · E3: camp defense
+      [280, [['scout', 'R']]], [460, [['scout', 'R'], ['thug', 'R', 40]]], [620, [['truck', 'R'], ['gunman', 'R', 50]]], [820, [['truck', 'R'], ['scout', 'R', 40], ['thug', 'L', 70]], 1],
+      [1060, [['thug', 'R'], ['thrower', 'R', 50]]], [1240, [['gunman', 'R'], ['thug', 'L'], ['thrower', 'R', 70]], 1], [1430, [['scout', 'R'], ['seksak', 'R', 50]]],
+      [1600, [['tank', 'R'], ['thrower', 'R', 60], ['gunman', 'R', 90]], 1], [1820, [['thug', 'R'], ['gunman', 'L']]],
+      [1990, [['gunman', 'R'], ['thug', 'R', 35], ['scout', 'L', 60]], 1], [2120, [['tank', 'R'], ['seksak', 'R', 50], ['thrower', 'R', 80]], 1],
     ];
   },
 };
