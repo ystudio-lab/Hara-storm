@@ -2443,7 +2443,7 @@ class SideEnemy {
       else if (this.moving) { o.dy = -Math.abs(Math.sin(t * 11)) * 1.6; o.rot = Math.sin(t * 11) * 0.05; o.piv = 12; }
       else o.sy = 1 + Math.sin(t * 6) * 0.025;
     } else {   // thugs / thrower / chair thug: attack pose + hurt pose, animated procedurally
-      const v = this.kind === 'seksak' ? 'chair' : this.kind === 'thrower' ? 'market' : currentStage === 2 ? 'market' : currentStage === 4 ? 'mech' : this.vi ? 'crow' : 'cleaver', E = A.thugs[v];
+      const v = this.kind === 'seksak' ? 'chair' : this.kind === 'thrower' ? 'market' : currentStage === 4 ? 'mech' : this.vi ? 'crow' : 'cleaver', E = A.thugs[v];
       fr = (!this.alive || this.stun > 0) ? E.hurt : E.atk;
       if (!this.alive) { if (v !== 'chair' && v !== 'crow') { o.rot = -f * 1.35 * Math.min(1, this.deadT * 6); o.dy = -3; } }
       else if (this.stun > 0) o.dx = Math.sin(t * 40) * 1;
@@ -2604,6 +2604,242 @@ class WarVehicle {
     const bob = mv ? Math.round(Math.sin(tt * 22)) : 0, key = (K === 'scout' ? 'car' : K) + fr;
     if (!WAR.draw('war', key, x, y + bob, face, { flash: this.flash > 0, filter: !this.alive ? 'brightness(0.5)' : null })) R(ctx, x - this.D.w / 2, y - this.D.h, this.D.w, this.D.h, '#5a6040');
     if (this.alive && this.hp < this.max) { const w = 22, fr2 = clamp(this.hp / this.max, 0, 1); R(ctx, x - w / 2, y - this.D.h - 10, w, 3, '#1a1410'); R(ctx, x - w / 2 + 1, y - this.D.h - 9, Math.round((w - 2) * fr2), 1, fr2 > 0.5 ? '#6fd36f' : '#e0a030'); }
+  }
+}
+// ---- camp defence: sandbagged flak gun. Locks on (barrel glow + ground ring), then fires a 2-shell salvo; shoot / blast it to silence it
+class FlakNest {
+  constructor(sc, x) { Object.assign(this, { kind: 'flak', D: { w: 36, h: 30, pts: 700 }, team: 1, alive: true, hp: 150, max: 150, t: 0, deadT: 0, flash: 0, x, y: GROUND, vx: 0, onGround: true, state: 'idle', st: 0, cd: 1.4, aim: 0, tx: 0, shots: 0, fireT: 0, hitT: 0, face: -1 }); this.sc = sc; }
+  box() { return { x: this.x - 18, y: this.y - 30, w: 36, h: 30 }; }
+  takeDamage(a, team, sx, sy, blast) { if (!this.alive) return; this.hp -= a; this.flash = 0.06; this.hitT = 0.12; const sc = this.sc; sc.dust && sc.dust(this.x + rnd(-10, 10), GROUND - 14, 2, '#d9c08c'); if (this.hp <= 0) this.die(); }
+  die() {
+    this.alive = false; this.deadT = 0; const sc = this.sc; sc.score += this.D.pts; sc.shake = Math.max(sc.shake, 6); Snd.boom && Snd.boom(); sc.startle && sc.startle(this.x, 200);
+    FX.xs(this.x, this.y + 2, ['ex1', 'ex2', 'ex5'], 1.0, 1.0); FX.xs(this.x - 14, this.y, ['ex0', 'ex3', 'ex4'], 0.7, 0.7); FX.text(this.x, this.y - 44, 'مدفع اتدمّر! +' + this.D.pts, '#ffd24d');
+    for (let i = 0; i < 12; i++) FX.add({ k: 'p', x: this.x + rnd(-14, 14), y: this.y - rnd(6, 26), vx: rnd(-120, 120), vy: rnd(-190, -40), col: pick(['#5a6040', '#2f3320', '#d9c08c', '#ff9926']), d: 0.8 });
+    sc.addWreck && sc.addWreck({ k: 'wr4', x: this.x, f: 1, t: 0 });
+    for (const h of sc.heroes) if (h.alive && Math.abs(h.x - this.x) < 44 && h.y > this.y - 30) h.takeDamage(14, 1);
+  }
+  stunFor() { } slowFor() { } knock() { }
+  update(dt, sc) {
+    this.t += dt; this.flash = Math.max(0, this.flash - dt); this.fireT = Math.max(0, this.fireT - dt); this.hitT = Math.max(0, this.hitT - dt);
+    if (!this.alive) { this.deadT += dt; return; }
+    const h = sc.nearestHero(this.x); this.face = h.x < this.x ? -1 : 1; this.st += dt;
+    if (this.hp < this.max * 0.5 && Math.random() < dt * 7) FX.add({ k: 'p', x: this.x + rnd(-6, 6), y: this.y - 28, vx: rnd(-8, 8), vy: rnd(-46, -22), col: '#333', d: 0.8 });
+    if (this.state === 'idle') { this.aim = lerp(this.aim, clamp(Math.abs(h.x - this.x) / 420, 0.05, 0.75), Math.min(1, dt * 4)); this.cd -= dt; if (this.cd <= 0 && Math.abs(h.x - this.x) < W * 0.75) { this.state = 'lock'; this.st = 0; this.tx = clamp(h.x + h.vx * 0.3, sc.cam + 20, sc.cam + W - 20); this.shots = 0; sc.markers.push({ x: this.tx, y: GROUND, r: 30, t: 0, d: 0.95 }); Snd.tone && Snd.tone(300, 0.1, 'square', 0.03, 200); } }
+    else if (this.state === 'lock') { if (this.st > 0.95) { this.state = 'fire'; this.st = 0; } }
+    else if (this.state === 'fire') {
+      while (this.shots < 2 && this.st > this.shots * 0.34) {
+        this.shots++; this.fireT = 0.3; const gx = this.x + this.face * 14, gy = this.y - 30, tt = 0.85, tx = this.tx + (this.shots - 1) * this.face * -26;
+        sc.enemyLobs.push({ x: gx, y: gy, vx: (tx - gx) / tt, vy: -(0.5 * GRAV * tt) + (GROUND - 6 - gy) / tt, t: 0, kind: 'rocket' });
+        FX.spark(gx, gy, '#ffe9a0'); FX.ring(gx, gy, 12, '#ffb347', 0.18); sc.shake = Math.max(sc.shake, 2); Snd.gun && Snd.gun('shotgun');
+      }
+      if (this.st > 0.9) { this.state = 'idle'; this.cd = 2.4; }
+    }
+  }
+  draw() {
+    const x = Math.round(this.x), y = Math.round(this.y), f = this.face, sh = this.hitT > 0 ? Math.round(Math.sin(this.t * 90)) : 0;
+    if (!this.alive && this.deadT > 0.4) return;   // the wreck decal takes over
+    shadowOval(x, y, 24, 3);
+    ctx.save(); ctx.translate(x + sh, y);
+    if (!this.alive) ctx.filter = 'brightness(0.5)'; else if (this.flash > 0) ctx.filter = 'brightness(2.6)';
+    // gun: shield + elevated twin barrel (aims at the nearest hero), mount, sandbag ring in front
+    R(ctx, -7, -16, 14, 8, '#4a5034'); R(ctx, -7, -16, 14, 2, '#6a7248'); R(ctx, -4, -20, 8, 5, '#3b4029');
+    ctx.save(); ctx.translate(0, -22); ctx.scale(f, 1); ctx.rotate(this.alive ? -(this.aim * 0.8 + 0.25) + (this.fireT > 0 ? 0.06 : 0) : 0.35);
+    R(ctx, 0, -2, 22, 2, '#2f3320'); R(ctx, 0, 1, 22, 2, '#3b4029'); R(ctx, 20, -3, 4, 7, '#22251a');
+    if (this.state === 'lock' && Math.floor(this.st * 12) % 2) R(ctx, 22, -2, 3, 5, '#ff7a3a');
+    if (this.fireT > 0.15) { R(ctx, 24, -4, 7, 9, '#fff2b0'); R(ctx, 25, -2, 8, 5, '#ffb347'); }
+    ctx.restore();
+    const bag = (bx, by, w) => { R(ctx, bx, by, w, 6, '#b89a62'); R(ctx, bx, by, w, 2, '#d9c08c'); R(ctx, bx, by + 5, w, 1, '#8a7348'); };
+    bag(-18, -6, 15); bag(-3, -6, 15); bag(11, -6, 8); bag(-12, -11, 14); bag(2, -11, 14); R(ctx, -19, -1, 38, 1, '#8a7348');
+    ctx.restore(); ctx.filter = 'none';
+    if (this.alive && this.hp < this.max) { const w = 24, fr = clamp(this.hp / this.max, 0, 1); R(ctx, x - w / 2, y - 40, w, 3, '#1a1410'); R(ctx, x - w / 2 + 1, y - 39, Math.round((w - 2) * fr), 1, fr > 0.5 ? '#6fd36f' : '#e0a030'); }
+  }
+}
+// ================= ALIEN INVADERS (1-2) — retro Mars-People / UFO foreshadow → trench troopers → camp saucer =================
+// colours: alien plasma = lime core + teal halo, UFO beam = violet + cyan edge — nothing here uses the orange/red of 1940s gunfire
+const ALN = { core: '#b8ff5a', halo: '#19e0c8', deep: '#0b6f66', beam: '#c35bff', beamHi: '#e2a8ff', edge: '#19e0c8', line: '#14162b' };
+function alienBolt(sc, x, y, tx, ty, spd, dmg = 9) {
+  const d = Math.hypot(tx - x, ty - y) || 1;
+  sc.bullets.push({ x, y, vx: (tx - x) / d * spd, vy: (ty - y) / d * spd, dmg, life: 4, team: 1, pierce: 1, alien: true, col: ALN.core, hit: [] });
+}
+function drawAlienBolt(b) {
+  const x = Math.round(b.x), y = Math.round(b.y), ph = Math.floor((b.life * 14)) % 2, sp = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / sp, uy = b.vy / sp;
+  for (let i = 3; i >= 1; i--) { ctx.globalAlpha = 0.16 * (4 - i); R(ctx, Math.round(b.x - ux * i * 4) - 1, Math.round(b.y - uy * i * 4) - 1, 3, 3, ALN.halo); }
+  ctx.globalAlpha = 1;
+  R(ctx, x - 4, y - 1, 8, 3, ALN.deep); R(ctx, x - 1, y - 4, 3, 8, ALN.deep); R(ctx, x - 3, y - 3, 6, 6, ALN.deep);   // dark rim: reads on any backdrop
+  R(ctx, x - 3 + ph, y - 2, 6 - 2 * ph, 4, ALN.halo); R(ctx, x - 2, y - 3 + ph, 4, 6 - 2 * ph, ALN.halo);
+  R(ctx, x - 1, y - 1, 3, 3, ALN.core);
+}
+class AlienTrooper {
+  constructor(sc, x) { Object.assign(this, { kind: 'alien', D: { w: 18, h: 30, pts: 250 }, team: 1, alive: true, hp: 45, max: 45, t: rnd(0, 6), deadT: 0, flash: 0, hitT: 0, x, y: GROUND, vx: 0, onGround: true, state: 'walk', st: 0, cd: rnd(0.9, 1.7), face: -1, stun: 0, fireT: 0, shots: 0 }); this.sc = sc; }
+  box() { return { x: this.x - 9, y: this.y - 30, w: 18, h: 30 }; }
+  takeDamage(a, team, sx, sy) { if (!this.alive) return; this.hp -= a; this.flash = 0.07; this.hitT = 0.12; FX.spark(this.x, this.y - 18, ALN.core); if (this.hp <= 0) this.die(); }
+  die() {
+    this.alive = false; this.deadT = 0; const sc = this.sc; sc.score += this.D.pts; FX.text(this.x, this.y - 40, '+' + this.D.pts, ALN.core); Snd.tone && Snd.tone(420, 0.22, 'sawtooth', 0.04, -330);
+    for (let i = 0; i < 14; i++) FX.add({ k: 'p', x: this.x + rnd(-6, 6), y: this.y - rnd(6, 26), vx: rnd(-90, 90), vy: rnd(-170, -40), col: pick([ALN.core, ALN.halo, '#6a2fb0', '#3cc7a1']), d: 0.7 });
+    FX.ring(this.x, this.y - 16, 14, ALN.halo, 0.25);
+  }
+  stunFor(t) { this.stun = Math.max(this.stun, Math.min(t, 3)); } slowFor() { } knock() { }
+  update(dt, sc) {
+    this.t += dt; this.flash = Math.max(0, this.flash - dt); this.hitT = Math.max(0, this.hitT - dt); this.fireT = Math.max(0, this.fireT - dt);
+    if (!this.alive) { this.deadT += dt; return; }
+    const h = sc.nearestHero(this.x), dx = h.x - this.x; this.face = dx < 0 ? -1 : 1; this.vx = 0;
+    if (this.stun > 0) { this.stun -= dt; return; }
+    if (this.state === 'walk') {
+      const ad = Math.abs(dx), onScr = this.x > sc.cam + 10 && this.x < sc.cam + W - 10;
+      if (ad > 215 || !onScr && this.x < sc.cam) this.vx = this.face * 40; else if (ad < 120) this.vx = -this.face * 30;
+      this.x += this.vx * dt; this.cd -= dt;
+      if (this.cd <= 0 && onScr && ad < 300) { this.state = 'charge'; this.st = 0; Snd.tone && Snd.tone(300, 0.6, 'sine', 0.03, 520); }
+    } else if (this.state === 'charge') {                                        // 0.7s: the gun tip swells and a ring closes in — the bolt is fired where you stood when it popped
+      this.st += dt;
+      if (this.st >= 0.7) {
+        const gx = this.x + this.face * 11, gy = this.y - 20, ty = h.y - (h.crouch ? 8 : 16);
+        const n = (this.shots++ % 3 === 2) ? 3 : 1;                              // every third volley is a three-way fan
+        for (let i = 0; i < n; i++) { const a = Math.atan2(ty - gy, h.x - gx) + (n === 3 ? (i - 1) * 0.3 : 0); alienBolt(sc, gx, gy, gx + Math.cos(a) * 100, gy + Math.sin(a) * 100, 118, 9); }
+        FX.ring(gx, gy, 10, ALN.halo, 0.18); this.fireT = 0.2; Snd.tone && Snd.tone(760, 0.14, 'sine', 0.04, -420);
+        this.state = 'recover'; this.st = 0;
+      }
+    } else { this.st += dt; if (this.st > 0.55) { this.state = 'walk'; this.cd = rnd(1.7, 2.6); } }
+  }
+  drawTele() {
+    if (!this.alive || this.state !== 'charge') return;
+    const k = clamp(this.st / 0.7, 0, 1), gx = this.x + this.face * 11, gy = this.y - 20, r = Math.round(14 - 10 * k);
+    ctx.strokeStyle = ALN.core; ctx.globalAlpha = 0.45 + 0.4 * k; ctx.lineWidth = 1; ctx.strokeRect(Math.round(gx - r) + 0.5, Math.round(gy - r) + 0.5, r * 2, r * 2); ctx.globalAlpha = 1;
+  }
+  draw() {
+    if (!this.alive && this.deadT > 0.55) return;
+    const x = Math.round(this.x), y = Math.round(this.y), f = this.face, fl = this.flash > 0, sh = this.hitT > 0 ? Math.round(Math.sin(this.t * 90)) : 0;
+    const walk = this.state === 'walk' && this.vx !== 0, ph = Math.floor(this.t * 8) % 2, bob = walk ? ph : 0;
+    shadowOval(x, y, 14, 2);
+    ctx.save(); ctx.translate(x + sh, y);
+    if (!this.alive) { const k = this.deadT / 0.55; ctx.globalAlpha = 1 - k; ctx.scale(1 + k * 0.25, 1 - k * 0.85); }
+    ctx.scale(f, 1);
+    const skin = fl ? '#a8ffd8' : '#3cc7a1', skinD = fl ? '#6fe0b4' : '#23957a', O = '#0d2a24';
+    // tentacle legs (feet stay on the ground line — only the body bobs)
+    const leg = (lx, lph) => { const o = walk ? (Math.floor(this.t * 8 + lph) % 2) : 0; R(ctx, lx - 1, -9, 4, 9, O); R(ctx, lx, -9, 2, 8 + 0, '#5b34a0'); R(ctx, lx - o, -2, 4, 2, '#5b34a0'); R(ctx, lx - o - 1, -1, 5, 1, O); };
+    leg(-6, 0); leg(-1, 0.5); leg(4, 1);
+    ctx.translate(0, -bob);
+    // body + head
+    R(ctx, -8, -20, 16, 12, O); R(ctx, -7, -19, 14, 10, skin); R(ctx, -7, -12, 14, 2, skinD);
+    R(ctx, -9, -34, 18, 15, O); R(ctx, -8, -33, 16, 13, skin); R(ctx, -7, -35, 14, 2, O);
+    R(ctx, -6, -34, 12, 3, fl ? '#e0a8ff' : '#d85a9a'); R(ctx, -4, -35, 3, 1, '#ff9ad0');                         // exposed brain dome
+    R(ctx, -7, -29, 6, 3, O); R(ctx, 1, -29, 6, 3, O); R(ctx, -5, -28, 2, 2, ALN.core); R(ctx, 3, -28, 2, 2, ALN.core);  // eyes
+    R(ctx, -3, -23, 6, 1, O);
+    // ray-gun arm
+    const rec = this.fireT > 0 ? -2 : 0;
+    R(ctx, 3, -19, 8 + rec, 5, O); R(ctx, 4, -18, 6 + rec, 3, '#5b34a0'); R(ctx, 10 + rec, -20, 4, 7, O); R(ctx, 11 + rec, -19, 2, 5, ALN.deep);
+    if (this.alive && this.state === 'charge') { const k = this.st / 0.7, r = 1 + Math.round(k * 3); R(ctx, 12 - r + rec, -17 - r, r * 2, r * 2, ALN.halo); R(ctx, 12 - Math.max(1, r - 1) + rec, -17 - Math.max(1, r - 1), Math.max(1, r - 1) * 2, Math.max(1, r - 1) * 2, ALN.core); }
+    else R(ctx, 12 + rec, -17, 2, 2, ALN.halo);
+    ctx.restore();
+    if (this.alive && this.hp < this.max) { const w = 18, fr = clamp(this.hp / this.max, 0, 1); R(ctx, x - w / 2, y - 42, w, 3, '#1a1410'); R(ctx, x - w / 2 + 1, y - 41, Math.round((w - 2) * fr), 1, ALN.core); }
+  }
+}
+class UfoSaucer {
+  constructor(sc) {
+    Object.assign(this, { kind: 'ufo', air: true, D: { w: 56, h: 22, pts: 1500 }, team: 1, alive: true, hp: 150, max: 150, t: 0, deadT: 0, flash: 0, x: sc.cam + W + 60, y: -30, vx: 0, vy: 0, state: 'enter', st: 0, cycle: 0, hoverY: 84, bx: 0, drops: [], dropTx: [], boomed: false, hitDone: false, onGround: false, face: -1 });
+    this.sc = sc;
+  }
+  box() { return { x: this.x - 28, y: this.y - 12, w: 56, h: 24 }; }
+  takeDamage(a) { if (!this.alive) return; this.hp -= a; this.flash = 0.07; FX.spark(this.x + rnd(-20, 20), this.y + rnd(-6, 6), ALN.halo); if (this.hp <= 0) this.die(); }
+  stunFor() { } slowFor() { } knock() { }
+  die() {
+    this.alive = false; this.deadT = 0; this.state = 'crash'; this.vy = 20; this.vx = rnd(-30, 30); this.drops.length = 0; const sc = this.sc; sc.score += this.D.pts; sc.shake = Math.max(sc.shake, 5);
+    Snd.boom && Snd.boom(); FX.xs(this.x, this.y + 12, ['ex1', 'ex2', 'ex5'], 0.9, 1.0); FX.text(this.x, this.y - 22, 'طبق طائر اتدمّر! +' + this.D.pts, ALN.core);
+    for (let i = 0; i < 16; i++) FX.add({ k: 'p', x: this.x + rnd(-24, 24), y: this.y + rnd(-8, 8), vx: rnd(-130, 130), vy: rnd(-150, 20), col: pick(['#8e96c4', '#4a5082', ALN.halo, ALN.beam, ALN.core]), d: 0.9 });
+  }
+  update(dt, sc) {
+    this.t += dt; this.flash = Math.max(0, this.flash - dt);
+    if (!this.alive) { this.crashUpdate(dt, sc); return; }
+    const h = sc.nearestHero(this.x); this.st += dt;
+    if (sc.bossStarted && this.state !== 'leave') { this.state = 'leave'; this.st = 0; this.drops.length = 0; }
+    const bob = Math.sin(this.t * 3) * 2;
+    if (this.state === 'enter') {
+      const k = clamp(this.st / 1.5, 0, 1), e = 1 - (1 - k) * (1 - k);
+      this.x = lerp(sc.cam + W + 60, sc.cam + W - 120, e); this.y = lerp(-30, this.hoverY, e);
+      if (k >= 1) { this.state = 'track'; this.st = 0; }
+    } else if (this.state === 'track') {                                          // slides over the hero (slow, so it can be out-run), then picks beam / plasma drops in turn
+      const dx = h.x - this.x; this.x += clamp(dx, -1, 1) * Math.min(Math.abs(dx), 70) * dt; this.y = this.hoverY + bob;
+      if (this.st > 1.1) { this.state = this.cycle % 2 === 0 ? 'beamT' : 'dropT'; this.st = 0; this.bx = Math.round(this.x); this.hitDone = false; Snd.tone && Snd.tone(180, 0.9, 'sine', 0.035, 260);
+        if (this.state === 'dropT') { const c = clamp(h.x, sc.cam + 40, sc.cam + W - 40); this.dropTx = [-69, -23, 23, 69].map(o => clamp(c + o + rnd(-8, 8), sc.cam + 24, sc.cam + W - 24)); } }
+    } else if (this.state === 'beamT') { this.y = this.hoverY + bob * 0.4; if (this.st > 0.95) { this.state = 'beamF'; this.st = 0; sc.shake = Math.max(sc.shake, 2); Snd.tone && Snd.tone(110, 0.8, 'sawtooth', 0.05, 40); } }
+    else if (this.state === 'beamF') {
+      this.y = this.hoverY + bob * 0.4;
+      if (!this.hitDone) for (const p of sc.heroes) if (p.alive && p.inv <= 0) { const b = p.box(); if (b.x < this.bx + 13 && b.x + b.w > this.bx - 13) { p.takeDamage(13, 1); this.hitDone = true; break; } }
+      if (this.st > 0.8) { this.state = 'recover'; this.st = 0; this.cycle++; }
+    } else if (this.state === 'dropT') {                                         // 0.9s of violet rings on the ground, then the plasma globs fall onto them one by one
+      this.y = this.hoverY + bob * 0.4;
+      if (this.st > 0.9) { this.state = 'dropF'; this.st = 0; this.dn = 0; }
+    } else if (this.state === 'dropF') {
+      this.y = this.hoverY + bob * 0.4;
+      while (this.dn < this.dropTx.length && this.st > this.dn * 0.22) { const tx = this.dropTx[this.dn++], ft = 0.8; this.drops.push({ x: this.x + (this.dn - 2.5) * 6, y: this.y + 10, vx: 0, vy: 0, tx, t: 0, ft, x0: this.x + (this.dn - 2.5) * 6, y0: this.y + 10 }); Snd.tone && Snd.tone(640, 0.12, 'sine', 0.03, -300); }
+      if (this.st > 1.3) { this.state = 'recover'; this.st = 0; this.cycle++; }
+    } else if (this.state === 'recover') { this.y = this.hoverY + bob; this.x += clamp(h.x - this.x, -1, 1) * 20 * dt; if (this.st > 0.7) { if (this.cycle >= 4) { this.state = 'leave'; this.st = 0; } else { this.state = 'track'; this.st = 0; } } }
+    else if (this.state === 'leave') { this.x += (60 + this.st * 220) * dt; this.y -= (10 + this.st * 90) * dt; if (this.y < -50 || this.x > sc.cam + W + 90) { this.alive = false; this.boomed = true; this.deadT = 9; } }
+    if (this.state !== 'enter' && this.state !== 'leave') this.x = clamp(this.x, sc.cam + 40, sc.cam + W - 40);
+    // plasma drops: straight-line fall onto the ringed spot, burst r=22 (same as the ring)
+    for (const d of this.drops) {
+      d.t += dt; const k = clamp(d.t / d.ft, 0, 1); d.x = lerp(d.x0, d.tx, k); d.y = lerp(d.y0, GROUND - 5, k * k * 0.5 + k * 0.5);
+      if (!d.dead) for (const p of sc.heroes) if (p.alive && p.inv <= 0) { const b = p.box(); if (d.x > b.x - 3 && d.x < b.x + b.w + 3 && d.y > b.y - 3 && d.y < b.y + b.h + 3) { p.takeDamage(10, 1); d.dead = true; this.splat(d.x, d.y, sc, false); break; } }
+      if (!d.dead && k >= 1) { d.dead = true; this.splat(d.x, GROUND, sc, true); }
+    }
+    this.drops = this.drops.filter(d => !d.dead);
+  }
+  splat(x, y, sc, ground) {
+    FX.ring(x, GROUND - 2, 22, ALN.halo, 0.3); for (let i = 0; i < 9; i++) FX.add({ k: 'p', x, y: y - 2, vx: rnd(-80, 80), vy: rnd(-130, -30), col: pick([ALN.core, ALN.halo, ALN.beam]), d: 0.5 }); Snd.tone && Snd.tone(260, 0.12, 'square', 0.03, -120);
+    if (ground) for (const p of sc.heroes) if (p.alive && p.inv <= 0 && Math.abs(p.x - x) < 22 && p.y > GROUND - 30) p.takeDamage(10, 1);
+  }
+  crashUpdate(dt, sc) {
+    this.deadT += dt; if (this.boomed) return;
+    this.vy += 520 * dt; this.y += this.vy * dt; this.x += this.vx * dt;
+    if (Math.random() < dt * 40) FX.add({ k: 'p', x: this.x + rnd(-18, 18), y: this.y + rnd(-4, 8), vx: rnd(-20, 20), vy: rnd(-50, -10), col: pick(['#333', '#555', ALN.beam, '#ff9926']), d: 0.6 });
+    if (this.y >= GROUND - 10) {
+      this.boomed = true; this.deadT = 1.0; sc.shake = Math.max(sc.shake, 8); Snd.boom && Snd.boom(); sc.startle && sc.startle(this.x, 260);
+      FX.xs(this.x, GROUND, ['ex1', 'ex2', 'ex2', 'ex5'], 1.2, 1.2); FX.xs(this.x - 22, GROUND, ['ex0', 'ex3', 'ex4'], 0.8, 0.8); FX.xs(this.x + 22, GROUND, ['ex0', 'ex3', 'ex4'], 0.8, 0.8);
+      for (let i = 0; i < 26; i++) FX.add({ k: 'p', x: this.x + rnd(-26, 26), y: GROUND - rnd(2, 16), vx: rnd(-170, 170), vy: rnd(-230, -50), col: pick(['#8e96c4', '#4a5082', '#2a2e54', ALN.halo, ALN.beam]), d: 1.0 });
+      for (const p of sc.heroes) if (p.alive && p.inv <= 0 && Math.abs(p.x - this.x) < 34) p.takeDamage(14, 1);
+    }
+  }
+  drawTele() {
+    const sc = this.sc; if (!this.alive && this.state !== 'crash') return;
+    ctx.lineWidth = 1;
+    if (this.state === 'beamT' || this.state === 'beamF') {
+      const fire = this.state === 'beamF', bx = this.bx, top = Math.round(this.y + 8), pulse = 0.5 + 0.4 * Math.abs(Math.sin(this.st * 16));
+      if (!fire) {                                                                // telegraph: dashed cone edges + violet ground pad exactly the beam's width
+        ctx.globalAlpha = pulse; ctx.strokeStyle = ALN.beam; for (let yy = top; yy < GROUND; yy += 8) { ctx.beginPath(); ctx.moveTo(bx - 13 + 0.5, yy); ctx.lineTo(bx - 13 + 0.5, Math.min(GROUND, yy + 4)); ctx.moveTo(bx + 13 + 0.5, yy); ctx.lineTo(bx + 13 + 0.5, Math.min(GROUND, yy + 4)); ctx.stroke(); }
+        ctx.fillStyle = ALN.beam; ctx.globalAlpha = 0.18 + 0.2 * (this.st / 0.95); ctx.fillRect(bx - 13, GROUND - 3, 26, 4); ctx.globalAlpha = 1;
+      } else {
+        ctx.globalAlpha = 0.42; R(ctx, bx - 13, top, 26, GROUND - top + 1, ALN.beam); ctx.globalAlpha = 0.7; R(ctx, bx - 6, top, 12, GROUND - top + 1, ALN.beamHi); ctx.globalAlpha = 1;
+        R(ctx, bx - 13, top, 2, GROUND - top + 1, ALN.edge); R(ctx, bx + 11, top, 2, GROUND - top + 1, ALN.edge);
+        ctx.fillStyle = ALN.deep; for (let yy = top + ((this.t * 90) % 10); yy < GROUND; yy += 10) ctx.fillRect(bx - 13, Math.round(yy), 26, 1);
+        R(ctx, bx - 15, GROUND - 3, 30, 4, ALN.beam); R(ctx, bx - 10, GROUND - 2, 20, 2, ALN.beamHi);
+      }
+    }
+    if (this.state === 'dropT') for (const tx of this.dropTx) { const r = Math.round(22 * (0.55 + 0.45 * Math.min(1, this.st / 0.9))); ctx.beginPath(); ctx.ellipse(Math.round(tx), GROUND - 1, r, Math.max(3, r * 0.26), 0, 0, Math.PI * 2); ctx.globalAlpha = 0.2; ctx.fillStyle = ALN.beam; ctx.fill(); ctx.globalAlpha = 0.6 + 0.4 * Math.abs(Math.sin(this.st * 14)); ctx.strokeStyle = ALN.beamHi; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1; ctx.globalAlpha = 1; }
+    if (this.state === 'dropF') for (const d of this.drops) { ctx.globalAlpha = 0.6; ctx.strokeStyle = ALN.beam; ctx.beginPath(); ctx.ellipse(Math.round(d.tx), GROUND - 1, 22, 5, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
+    if (this.state === 'crash' && !this.boomed) { const r = 10 + Math.round(24 * clamp(this.deadT / 0.9, 0, 1)); ctx.globalAlpha = 0.6; ctx.strokeStyle = ALN.beam; ctx.beginPath(); ctx.ellipse(Math.round(this.x), GROUND - 1, r, Math.max(2, r * 0.2), 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
+    for (const d of this.drops) { /* globs drawn in draw() so they sit over the beam */ }
+  }
+  draw() {
+    if (this.boomed || (!this.alive && this.state !== 'crash')) return;
+    const x = Math.round(this.x), y = Math.round(this.y), fl = this.flash > 0, ang = this.state === 'crash' ? Math.min(0.9, this.deadT * 1.3) * (this.vx < 0 ? -1 : 1) : 0;
+    if (this.alive) { const sw = clamp(1 - (y - 20) / 230, 0.2, 1); ctx.globalAlpha = 0.3 * sw; R(ctx, x - Math.round(18 * sw), GROUND, Math.round(36 * sw), 2, '#000'); ctx.globalAlpha = 1; }   // ground shadow tells you where it hovers
+    ctx.save(); ctx.translate(x, y); if (ang) ctx.rotate(ang);
+    const O = ALN.line, hull = fl ? ['#d9a8ff', '#c590f0', '#b27ce0', '#9a68c8', '#7e52ac', '#603c8a', '#46286a', '#2e1a48', '#1c1030'] : ['#aab2da', '#8e96c4', '#8e96c4', '#7a82b4', '#5c6396', '#4a5082', '#3a3f6c', '#2a2e54', '#1c1f3a'];
+    const hw = [16, 22, 26, 28, 28, 26, 22, 14, 8];
+    for (let i = 0; i < 9; i++) R(ctx, -hw[i] - 1, -4 + i - 1, hw[i] * 2 + 2, 3, O);          // outline pass
+    for (let i = 0; i < 9; i++) R(ctx, -hw[i], -4 + i, hw[i] * 2, 1, hull[i]);
+    // dome with a little pilot silhouette
+    const dh = [5, 8, 10, 11, 12, 12, 12, 13, 14];
+    for (let i = 0; i < 9; i++) R(ctx, -dh[i] - 1, -13 + i - 1, dh[i] * 2 + 2, 3, O);
+    for (let i = 0; i < 9; i++) R(ctx, -dh[i], -13 + i, dh[i] * 2, 1, i < 2 ? '#7be8e0' : '#3fd9d0');
+    R(ctx, -9, -11, 3, 5, '#8cf5e8'); R(ctx, -4, -9, 8, 5, '#23323f'); R(ctx, -3, -10, 6, 2, '#2a1b4d'); R(ctx, -2, -8, 2, 1, ALN.core); R(ctx, 1, -8, 2, 1, ALN.core);
+    // rim lights run round the lip
+    for (let i = -2; i <= 2; i++) { const on = (Math.floor(this.t * 8) + i + 2) % 3 === 0; R(ctx, i * 11 - 1, 0, 3, 2, on ? ALN.core : (fl ? '#e2a8ff' : '#ff4fd8')); }
+    // emitter bay glows while it attacks
+    const act = ['beamT', 'beamF', 'dropT', 'dropF'].includes(this.state);
+    R(ctx, -7, 5, 14, 2, act ? ALN.beam : '#2a2e54'); if (act) R(ctx, -4, 6, 8, 2, ALN.beamHi);
+    ctx.restore();
+    for (const d of this.drops) { const gx = Math.round(d.x), gy = Math.round(d.y); R(ctx, gx - 5, gy - 5, 10, 10, ALN.deep); R(ctx, gx - 4, gy - 4, 8, 8, ALN.beam); R(ctx, gx - 2, gy - 2, 4, 4, ALN.core); }
+    if (this.alive && this.hp < this.max) { const w = 40, fr = clamp(this.hp / this.max, 0, 1); R(ctx, x - w / 2, y - 24, w, 3, '#1a1410'); R(ctx, x - w / 2 + 1, y - 23, Math.round((w - 2) * fr), 1, fr > 0.5 ? ALN.core : '#e0a030'); }
   }
 }
 class SideBoss {
@@ -3440,9 +3676,9 @@ const PLX = {
     });
   },
 };
-// ---- Stage 1-2 parallax: 3 environments x 5 layers (desert outskirts / frontline trenches / military camp), crossfaded by camera position. Same texel density, bottom-anchored, mirror-tiled, integer-snapped as PLX.
+// ---- Stage 1-2 parallax: 3 environments x 5 layers (desert outskirts / frontline trenches / military camp), hard world-pinned boundaries. Same texel density, bottom-anchored, mirror-tiled, integer-snapped as PLX.
 const PLX2 = {
-  B1: 945, B2: 1890, FADE: 150,   // environment boundaries at 35% / 70% of WORLD_W (2700), fade band in world px
+  B1: 945, B2: 1890,   // environment boundaries at 35% / 70% of WORLD_W (2700)
   mkSet: env => [[`assets/stage2/${env}l1.png`, 0, 2, 0.03], [`assets/stage2/${env}l2.png`, 78, 1.25, 0.10], [`assets/stage2/${env}l3.png`, 102, 1.25, 0.26], [`assets/stage2/${env}l4.png`, 122, 1.25, 0.5], [`assets/stage2/${env}l5.png`, 142, 1.25, 1]]
     .map(([src, y, sc, par]) => ({ im: optImg(src), y, sc, par, c: null, w: 0 })),
   ready() { return Object.values(this.sets).every(L => L.every(l => l.im && l.im.ok)); },
@@ -3450,18 +3686,18 @@ const PLX2 = {
     ctx.save(); ctx.globalAlpha = a; ctx.imageSmoothingEnabled = false;
     L.forEach((l, i) => {
       if (!l.c) PLX.build(l);
-      const tw = l.w * 2, o = -(Math.floor((cam || 0) * l.par) % tw), y = i === 0 ? 0 : Math.round(l.y);
+      const tw = l.w * 2, o = -(Math.floor(Math.round(cam || 0) * l.par) % tw), y = i === 0 ? 0 : Math.round(l.y);   // integer camera in, integer pixels out
       for (let x = o; x < W; x += tw) ctx.drawImage(l.c, Math.round(x + sx), y);
     });
     ctx.restore();
   },
+  // hard boundaries, no blending: each environment draws all 5 layers at alpha 1, clipped to its own world range. The two edges are pinned to the world (they slide across the screen at ground speed) and snapped to whole pixels with the same rounded camera the world uses.
   draw(sx, cam) {
-    const cx = (cam || 0) + W / 2;   // blend on what the camera centre is looking at
-    const f = b => clamp((cx - (b - this.FADE / 2)) / this.FADE, 0, 1);
-    const t1 = f(this.B1), t2 = f(this.B2);
-    if (t2 > 0) { if (t2 < 1) this.drawSet(this.sets.e2, sx, cam, 1); this.drawSet(this.sets.e3, sx, cam, t2); }
-    else if (t1 > 0) { if (t1 < 1) this.drawSet(this.sets.e1, sx, cam, 1); this.drawSet(this.sets.e2, sx, cam, t1); }
-    else this.drawSet(this.sets.e1, sx, cam, 1);
+    const c = Math.round(cam || 0), off = Math.round(sx || 0), edges = [-1e9, this.B1 - c + off, this.B2 - c + off, 1e9], keys = ['e1', 'e2', 'e3'];
+    keys.forEach((k, i) => {
+      const l = Math.max(0, edges[i]), r = Math.min(W, edges[i + 1]); if (r <= l) return;
+      ctx.save(); ctx.beginPath(); ctx.rect(l, 0, r - l, H); ctx.clip(); this.drawSet(this.sets[k], sx, cam, 1); ctx.restore();
+    });
   },
 };
 PLX2.sets = { e1: PLX2.mkSet('e1'), e2: PLX2.mkSet('e2'), e3: PLX2.mkSet('e3') };
@@ -3537,14 +3773,28 @@ function alleyLaundry(p, t) {   // hittable washing line: sprite flutters betwee
 }
 const STAGE_CONFIGS = {
   1: { id: '1-1', name: 'مدخل الحارة', theme: null, bg: bgAlley, veil: 0.03, decor: ['lantern', 'cat', 'tea', 'balc'], solid: solidAlley, drawDecor: drawAlleyDecor, get crate() { const a = alleyArt(); return a ? { h1: 26, h2: 38, aspect: +a.asp.crate.toFixed(3) } : undefined; } },
-  2: { id: '1-2', name: 'أطراف الصحراء والمعسكر', theme: null, bg: bgDesert, veil: 0.03, fg: fgNone, decor: [], solid: solidSouq, crate: { h1: 26, h2: 38, aspect: 1.32 }, boss: 'shahin' },
+  2: { id: '1-2', name: 'أطراف الصحراء والمعسكر', theme: null, bg: bgDesert, veil: 0.03, fg: fgNone, decor: [], solid: solidAlley, get crate() { const a = alleyArt(); return a ? { h1: 26, h2: 38, aspect: +a.asp.crate.toFixed(3) } : { h1: 26, h2: 38, aspect: 1.32 }; }, boss: 'shahin' },
   3: { id: '1-3', name: 'سطوح السيدة', theme: 'roof', bg: bgSheetStage, fg: fgRoof, decor: ['tank'], solid: solidRoof, crate: { h1: 24, h2: 36, aspect: 1.53 }, boss: 'winch' },
   4: { id: '1-4', name: 'ورشة السبتية', theme: 'yard', bg: bgSheetStage, fg: fgNone, solid: solidWorkshop, crate: { h1: 26, h2: 38, aspect: 1.5 } },
   5: { id: '1-5', name: 'موقف الميكروباص', theme: 'station', bg: bgSheetStage, fg: fgNone, solid: solidStation, crate: { h1: 22, h2: 32, aspect: 2.4 }, boss: 'kabir' },
 };
+// ---- 1-2 environment 1 foreshadow: one distant saucer crosses the sky (stalls mid-way, then dashes off). Sky only (y<62) — nothing overlaps the L2–L5 art
+let UFO_FLY = null;
+function drawFlyby(t) {
+  const DUR = 7.2, p = t < 3 ? t / 3 * 0.5 : t < 3.7 ? 0.5 : 0.5 + 0.5 * Math.pow((t - 3.7) / (DUR - 3.7), 1.7), stall = t >= 3 && t < 3.7;
+  const x = Math.round(W + 20 - (W + 50) * p), y = Math.round(58 + Math.sin(t * 1.7) * 3 + (stall ? Math.sin(t * 70) : 0));
+  if (x < -20 || x > W + 20) return;
+  for (let i = 1; i <= 6; i++) { ctx.globalAlpha = 0.22 - i * 0.03; R(ctx, x + i * 5 + (t < 3.7 ? 0 : i * 3), y + 1, 3, 1, ALN.halo); } ctx.globalAlpha = 1;
+  const O = ALN.line, rows = [[3, '#9aa1cc'], [7, '#7e86b8'], [11, '#6a72a4'], [9, '#4a5082'], [5, '#2e3260']];
+  for (let i = 0; i < 5; i++) R(ctx, x - rows[i][0] - 1, y - 1 + i, rows[i][0] * 2 + 2, 3, O);
+  for (let i = 0; i < 5; i++) R(ctx, x - rows[i][0], y + i, rows[i][0] * 2, 1, rows[i][1]);
+  R(ctx, x - 4, y - 5, 8, 4, O); R(ctx, x - 3, y - 4, 6, 3, '#2fb8b0'); R(ctx, x - 2, y - 4, 2, 1, '#7be8e0');
+  const b = Math.floor(t * 6) % 3; R(ctx, x - 7, y + 1, 2, 1, b === 0 ? ALN.core : '#ff4fd8'); R(ctx, x - 1, y + 1, 2, 1, b === 1 ? ALN.core : '#ff4fd8'); R(ctx, x + 5, y + 1, 2, 1, b === 2 ? ALN.core : '#ff4fd8');
+}
 function renderStageBackground(g, cam, sx = 0) {
   const cfg = STAGE_CONFIGS[currentStage] || STAGE_CONFIGS[1]; if (cfg.bg !== bgAlley) Sky.clouds(ctx, cam, 0.5, 4, 110, null, true);
   cfg.bg(sx, cam);
+  if (currentStage === 2 && UFO_FLY && UFO_FLY.t >= 0) drawFlyby(UFO_FLY.t);
   if (cfg.bg === bgAlley && PLX.ready()) return;   // layer art is final: no cream veil over it
   if (cfg.bg === bgDesert && PLX2.ready()) return;
   ctx.fillStyle = 'rgba(244,239,230,' + (cfg.veil || 0.16) + ')'; ctx.fillRect(0, 0, W, H);   // cream veil: backdrop sits softer than characters, props and bullets
@@ -4090,7 +4340,7 @@ SIDE_CFG['1-1'] = {
   },
 };
 SIDE_CFG['1-2'] = {
-  theme: null, clock: LEVEL1_CLOCK, title: '1-2  أطراف الصحراء والمعسكر  —  MISSION START!', bossName: 'قائد المعسكر شاهين', boss: () => new Shahin(2600),
+  theme: null, clock: LEVEL1_CLOCK, lights: [{ cx: 2040, amp: 150, sp: 0.8, ph: 0 }, { cx: 2130, amp: 120, sp: 0.65, ph: 2 }], title: '1-2  أطراف الصحراء والمعسكر  —  MISSION START!', bossName: 'قائد المعسكر شاهين', boss: () => new Shahin(2600),
   layout(sc, H) {   // Env 1 desert outskirts (0-945): open skirmish + trucks · Env 2 frontline trenches (945-1890): sandbag nests, grenades, armour cover fire · Env 3 camp & depot (1890-arena): assault + final defense
     const NA = nsArt(), cov = (kind, x) => { const d = NA ? NA.obs[kind] : { w: Math.round(NS_OBS[kind].h * 1.4), h: NS_OBS[kind].h }; H.box(kind, x, d.w, d.h); };
     // E1: open sand - sparse rocks for cover, nothing man-made
@@ -4114,9 +4364,9 @@ SIDE_CFG['1-2'] = {
     sc.hanna = { x: 1470, used: false };
     sc.waves = [   // E1: scouts + troop trucks in the open · E2: trench ambushes under thrower + tank cover · E3: camp defense
       [280, [['scout', 'R']]], [460, [['scout', 'R'], ['thug', 'R', 40]]], [620, [['truck', 'R'], ['gunman', 'R', 50]]], [820, [['truck', 'R'], ['scout', 'R', 40], ['thug', 'L', 70]], 1],
-      [1060, [['thug', 'R'], ['thrower', 'R', 50]]], [1240, [['gunman', 'R'], ['thug', 'L'], ['thrower', 'R', 70]], 1], [1430, [['scout', 'R'], ['seksak', 'R', 50]]],
-      [1600, [['tank', 'R'], ['thrower', 'R', 60], ['gunman', 'R', 90]], 1], [1820, [['thug', 'R'], ['gunman', 'L']]],
-      [1990, [['gunman', 'R'], ['thug', 'R', 35], ['scout', 'L', 60]], 1], [2120, [['tank', 'R'], ['seksak', 'R', 50], ['thrower', 'R', 80]], 1],
+      [1060, [['thug', 'R'], ['alien', 'R', 40], ['thrower', 'R', 50]]], [1240, [['flak', 'R'], ['alien', 'R', 40], ['gunman', 'R', 40], ['alien', 'L'], ['thrower', 'R', 70], ['thug', 'L']], 1], [1430, [['scout', 'R'], ['alien', 'R', 30], ['seksak', 'R', 50], ['alien', 'R', 40]]],
+      [1600, [['tank', 'R'], ['thrower', 'R', 60], ['gunman', 'R', 90]], 1], [1820, [['thug', 'R'], ['gunman', 'L']]], [1905, [['ufo', 'R']]],
+      [1990, [['flak', 'R'], ['gunman', 'R', 35], ['thrower', 'R', 60], ['thug', 'L', 40]], 1], [2120, [['tank', 'R'], ['seksak', 'R', 50], ['thrower', 'R', 80]], 1],
     ];
   },
 };
@@ -4527,7 +4777,10 @@ SCENES.S11 = {
     this.spawnCd -= dt; this.goT = Math.max(0, this.goT - dt);
     if (this.spawnQ.length && this.spawnCd <= 0 && this.enemies.filter(e => e.alive && !e.air).length < MAX_ACTIVE) {
       const [k, side, off = 0, lvl = 0] = this.spawnQ.shift(); this.spawnCd = 0.8;
-      if (VEH_KINDS[k]) { this.enemies.push(new WarVehicle(this, k)); Banner.set(k === 'tank' ? 'دبابة قدّامك!' : k === 'truck' ? 'عربية جنود!' : 'عربية مدرّعة!', 1.1); Snd.boom && Snd.boom(); }
+      if (k === 'alien') { this.enemies.push(new AlienTrooper(this, side === 'L' ? this.cam - 20 - Math.min(off, 40) : this.cam + W + 20 + Math.min(off, 40))); Snd.tone && Snd.tone(900, 0.3, 'sine', 0.03, -500); }
+      else if (k === 'ufo') { if (!this.enemies.some(e => e.kind === 'ufo' && !e.boomed)) { this.enemies.push(new UfoSaucer(this)); Banner.set('طبق طائر فوقنا!', 1.3); Snd.tone && Snd.tone(150, 1.0, 'sine', 0.04, 300); } }
+      else if (k === 'flak') { this.enemies.push(new FlakNest(this, Math.round(this.cam + W - 46))); Banner.set('مدفع مضاد — دمّره!', 1.1); Snd.boom && Snd.boom(); }
+      else if (VEH_KINDS[k]) { this.enemies.push(new WarVehicle(this, k)); Banner.set(k === 'tank' ? 'دبابة قدّامك!' : k === 'truck' ? 'عربية جنود!' : 'عربية مدرّعة!', 1.1); Snd.boom && Snd.boom(); }
       else if (side === 'A') this.spawnAt(k, off, GROUND - lvl); else this.spawn(k, side === 'R' ? this.cam + W + 20 + Math.min(off, 40) : this.cam - 20 - Math.min(off, 40));
     }
     if (this.lock) { this.lock.t += dt; const gate = this.enemies.filter(e => e.alive && !e.air && e.x > this.cam - 4); if (!this.spawnQ.length && !gate.length || this.lock.t > LOCK_FAILSAFE) { console.info('[HS-LOCK] released at hero x=' + Math.round(h.x) + ' (' + (this.lock.t > LOCK_FAILSAFE ? 'failsafe ' + LOCK_FAILSAFE + 's, still alive: ' + gate.map(e => e.kind).join(',') : 'wave cleared') + ')'); this.lock = null; if (!this.stageClock) { this.clock = 60; this.clockT = 0; } if (!this.bossStarted) { this.camMax = WORLD_W - W; this.goT = 2.6; Snd.ok && Snd.ok(); } } }
@@ -4546,7 +4799,7 @@ SCENES.S11 = {
     this.updateBullets(dt); this.updateLobs(dt); this.updateHostages(dt); this.updateActors(dt);
     for (const p of this.puddles) { p.t -= dt; for (const e of this.hostiles()) if (Math.abs(e.x - p.x) < 34 && e.onGround) e.slowFor(0.45, 0.3); }
     this.puddles = this.puddles.filter(p => p.t > 0);
-    this.updateWar(dt);
+    this.updateWar(dt); if (currentStage === 2) { this.updateLights(dt); this.scuff(dt); this.updateFlyby(dt); }
     for (const m of this.markers) m.t += dt; this.markers = this.markers.filter(m => m.t < m.d);
     for (const tm of this.timers) { tm.t -= dt; if (tm.t <= 0 && !tm.done) { tm.done = true; tm.fn(); } } this.timers = this.timers.filter(t => !t.done);
     FX.update(dt);
@@ -4640,7 +4893,11 @@ SCENES.S11 = {
     const BG = SPR.bgv;
     renderStageBackground(ctx, this.cam, sx);   // per-stage isolated backdrop + parallax
     ctx.save(); ctx.translate(-Math.round(this.cam) + sx, 0);
-    if (this.bossStarted || this.cam > ARENA_L - W) { ctx.globalAlpha = 0.18; R(ctx, ARENA_L, 0, WORLD_W - ARENA_L, H, this.theme ? THEME[this.theme].arena : '#3d1f14'); ctx.globalAlpha = 1; }
+    if (this.bossStarted || this.cam > ARENA_L - W) {   // arena grade: ramps in over 180px (a hard-edged rect read as a vertical seam)
+      const ac = this.theme ? THEME[this.theme].arena : '#3d1f14', RW = 180, ST = 15;
+      for (let k = 0; k < RW / ST; k++) { ctx.globalAlpha = 0.18 * (k + 1) / (RW / ST + 1); R(ctx, ARENA_L - RW + k * ST, 0, ST, H, ac); }
+      ctx.globalAlpha = 0.18; R(ctx, ARENA_L, 0, WORLD_W - ARENA_L, H, ac); ctx.globalAlpha = 1;
+    }
     for (const p of this.puddles) { ctx.globalAlpha = Math.min(1, p.t) * 0.6; ctx.fillStyle = '#8cbe40'; ctx.beginPath(); ctx.ellipse(p.x, GROUND + 2, 34, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
     for (const m of this.markers) ringPath(m.x, m.y, m.r, Math.floor(m.t * 10) % 2 ? '#66e6ff' : '#ffffff');
     renderStageProps(ctx, this.cam, this);
@@ -4675,7 +4932,7 @@ SCENES.S11 = {
     const ds = [...this.enemies, this.boss.active || this.boss.alive ? this.boss : null, this.tuk && !this.tuk.gone ? this.tuk : null, ...this.heroes.slice().reverse()].filter(Boolean);
     for (const e of this.enemies) if (e.drawTele) e.drawTele();
     for (const e of ds) e.draw();
-    this.drawDebris();
+    this.drawDebris(); if (currentStage === 2) this.drawLights();
     if (this.boss.active && this.boss.alive) drawTelegraph(this.boss);
     this.drawProjectiles(SS);
     FX.draw();
@@ -4688,11 +4945,50 @@ SCENES.S11 = {
       if (b.flame) { const k = 1 - b.life / 0.4; ctx.fillStyle = k < 0.4 ? '#fff2a0' : k < 0.7 ? '#ff9926' : 'rgba(200,60,20,0.8)'; const r = 2 + k * 5; ctx.fillRect(Math.round(b.x - r / 2), Math.round(b.y - r / 2), Math.round(r), Math.round(r)); }
       else if (b.rocket && NS.art && NS.art.wpn) { const im = NS.art.wpn.rocket; ctx.save(); ctx.translate(Math.round(b.x), Math.round(b.y)); ctx.rotate(Math.atan2(b.vy, b.vx)); ctx.imageSmoothingEnabled = false; ctx.drawImage(im, -Math.round(im.width * 0.7), -Math.round(im.height / 2)); ctx.restore(); }
       else if (b.rocket) { ctx.save(); ctx.translate(Math.round(b.x), Math.round(b.y)); ctx.rotate(Math.atan2(b.vy, b.vx)); R(ctx, -6, -2, 9, 4, '#1a1612'); R(ctx, -5, -1, 7, 2, '#8d9298'); R(ctx, 2, -2, 3, 4, '#d9392b'); R(ctx, 4, -1, 2, 2, '#ffd24d'); R(ctx, -8, -1, 3, 2, Math.floor(performance.now() / 60) % 2 ? '#ffd24d' : '#ff6a1a'); ctx.restore(); }
+      else if (b.alien) drawAlienBolt(b);
       else if (b.team === 0) { ctx.strokeStyle = b.col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - b.vx * 0.012, b.y - b.vy * 0.012); ctx.stroke(); }
       else { R(ctx, b.x - 2, b.y - 1, 4, 3, '#ff5940'); R(ctx, b.x - 1, b.y, 2, 1, '#ffe080'); }
     }
     for (const g of this.grenades) { ctx.save(); ctx.translate(Math.round(g.x), Math.round(g.y)); ctx.rotate(g.t * 10); if (SS) ctx.drawImage(SS.gasBlue, -SS.gasBlue.width / 2, -SS.gasBlue.height / 2); else R(ctx, -3, -5, 6, 10, '#d9331a'); ctx.restore(); }
     for (const l of this.enemyLobs) { if (l.kind === 'bomb' || l.kind === 'dynamite') { drawAirLob(l); continue; } ctx.save(); ctx.translate(Math.round(l.x), Math.round(l.y)); ctx.rotate(l.t * 9); const FS = fxSprites(); if (l.kind === 'rocket' && FS) { ctx.rotate(-l.t * 9 + Math.atan2(l.vy, l.vx)); ctx.drawImage(FS.rocket, -FS.rocket.width * 0.65, -FS.rocket.height / 2); } else if (l.kind === 'bottle' && FS) ctx.drawImage(FS.bottle, -FS.bottle.width / 2, -FS.bottle.height / 2); else if (l.kind === 'crate') { if (SS) ctx.drawImage(SS.crate, -SS.crate.width / 2, -SS.crate.height / 2); else R(ctx, -6, -6, 12, 12, '#8c6133'); } else if (l.kind === 'rubble') { R(ctx, -5, -4, 10, 8, '#7d756b'); R(ctx, -5, -4, 10, 2, '#a39a8c'); R(ctx, -2, -1, 4, 4, '#5a544c'); } else if (l.kind === 'wrench') { R(ctx, -6, -1, 12, 3, '#9aa0a6'); R(ctx, -7, -3, 4, 7, '#c3c8cc'); } else if (l.kind === 'rocket') { ctx.rotate(-l.t * 9 + Math.atan2(l.vy, l.vx) + l.t * 9); R(ctx, -7, -2, 12, 4, '#6b705c'); R(ctx, 4, -2, 3, 4, '#d9503a'); R(ctx, -9, -1, 3, 2, '#ffb84d'); } else if (l.kind === 'grenade') { disc(ctx, 0, 0, 3.5, '#3d4a2c'); R(ctx, -1, -6, 2, 3, '#c9c9c9'); } else { R(ctx, -3, -3, 6, 6, '#3f5a2b'); R(ctx, -2, -2, 4, 2, '#6f8f4a'); R(ctx, -1, -5, 2, 2, '#c7c7c7'); } ctx.restore(); }
+  },
+  updateFlyby(dt) {
+    const f = this.fly || (this.fly = { t: -1, done: false }); UFO_FLY = f;
+    if (!f.done && f.t < 0 && this.hero.x > 330 && this.hero.x < 900) { f.t = 0; Snd.tone && Snd.tone(220, 1.6, 'sine', 0.015, 420); }
+    if (f.t >= 0) { f.t += dt; if (f.t > 7.2) { f.done = true; f.t = -1; } }
+  },
+  // ---- camp watchtower searchlights (1-2 environment 3): a sweeping beam; stand in it ~0.7s and mortars are called in on you (ground rings telegraph every shell)
+  updateLights(dt) {
+    const L = this.cfg.lights; if (!L || this.bossStarted) return;
+    for (const l of L) {
+      l.t = (l.t || 0) + dt; l.cd = Math.max(0, (l.cd || 0) - dt); l.bx = Math.round(l.cx + Math.sin(l.t * l.sp + l.ph) * l.amp);
+      const h = this.hero, near = h.alive && h.onGround && Math.abs(h.x - l.bx) < 30 && this.cam + W > l.cx - l.amp - 40 && this.cam < l.cx + l.amp + 40;
+      l.spot = near ? (l.spot || 0) + dt : Math.max(0, (l.spot || 0) - dt * 2);
+      if (l.spot > 0.7 && l.cd <= 0) {
+        l.spot = 0; l.cd = 5; Banner.set('اتكشفت!  هاون جاي!', 1.2); Snd.tone && Snd.tone(220, 0.25, 'sawtooth', 0.04, 160);
+        for (let i = 0; i < 3; i++) { const tx = clamp(h.x + (i - 1) * 44 + h.vx * 0.2, this.cam + 24, this.cam + W - 24); this.timers.push({ t: 0.15 + i * 0.28, fn: () => {
+          this.markers.push({ x: tx, y: GROUND, r: 32, t: 0, d: 0.9 }); this.timers.push({ t: 0.9, fn: () => { const py = -14, tt = 0.55; this.enemyLobs.push({ x: tx, y: py, vx: 0, vy: -(0.5 * GRAV * tt) + (GROUND - 6 - py) / tt, t: 0, kind: 'bomb' }); } }); } }); }
+      }
+    }
+  },
+  drawLights() {
+    const L = this.cfg.lights; if (!L || this.bossStarted) return;
+    for (const l of L) {
+      if (this.cam + W < l.cx - l.amp - 120 || this.cam > l.cx + l.amp + 120) continue;
+      const ox = l.cx, oy = -8, bx = l.bx, by = GROUND + 1, hot = clamp((l.spot || 0) / 0.7, 0, 1);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createLinearGradient(0, oy, 0, by); g.addColorStop(0, 'rgba(255,240,190,0.00)'); g.addColorStop(1, `rgba(255,${Math.round(238 - 120 * hot)},${Math.round(170 - 120 * hot)},${0.14 + 0.1 * hot})`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(Math.round(ox - 3), oy); ctx.lineTo(Math.round(ox + 3), oy); ctx.lineTo(bx + 30, by); ctx.lineTo(bx - 30, by); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = `rgba(255,${Math.round(240 - 130 * hot)},${Math.round(180 - 120 * hot)},${0.22 + 0.16 * hot})`; ctx.beginPath(); ctx.ellipse(bx, by, 30, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  },
+  scuff(dt) {   // dust scuffs kicked up by anyone running on sand / dirt (1-2)
+    const col = this.cam < PLX2.B1 - 100 ? '#d9c08c' : this.cam < PLX2.B2 - 100 ? '#a98557' : '#c9ad7a';
+    for (const e of [...this.heroes, ...this.enemies]) {
+      if (!e.alive || !e.onGround || e.kind === 'flak' || e.air) continue; if (Math.abs(e.vx || 0) < 70 || e.x < this.cam - 20 || e.x > this.cam + W + 20) continue;
+      e._sc = (e._sc || 0) - dt; if (e._sc <= 0) { e._sc = 0.13; FX.add({ k: 'p', x: e.x - Math.sign(e.vx) * 6 + rnd(-2, 2), y: GROUND - 1, vx: -Math.sign(e.vx) * rnd(8, 26), vy: rnd(-26, -8), col, d: rnd(0.25, 0.4) }); }
+    }
   },
   // ---- surface impacts: dust off the street, chips / sand / sparks off cover
   dust(x, y, n = 3, col = '#b9a982') { for (let i = 0; i < n; i++) if (Math.random() < 0.7) FX.add({ k: 'p', x: x + rnd(-3, 3), y: y - 1, vx: rnd(-26, 26), vy: rnd(-48, -16), col, d: rnd(0.25, 0.45) }); },
@@ -5725,7 +6021,8 @@ SCENES.MISSION_COMPLETE = {
     // buttons: baked REPLAY / NEXT STAGE art, live focus + availability
     // NEXT STAGE entry card (centre band) + MAP shortcut
     { const n = this.nextSt, X = 98, Y = 251, PW = 228, PH = 19; R(ctx, X - 1, Y - 1, PW + 2, PH + 2, '#14170e'); R(ctx, X, Y, PW, PH, '#2d3524'); R(ctx, X, Y, PW, 1, '#6b6a47');
-      if (n) { txt(`NEXT  ▶  STAGE ${n.id}`, X + 5, Y + 1, { size: 6.5, bold: true, color: '#9ad84a', shadow: false }); txt(n.en, X + 5, Y + 10, { size: 6.5, bold: true, color: '#f2e6c8', shadow: false, maxW: 100 }); txt(n.ar, X + PW - 5, Y + 2, { size: 9, bold: true, align: 'right', color: '#ffe9a8', shadow: false, maxW: 110 }); }
+      if (n && !n.play) { txt('NEXT  ▶  COMING SOON', X + 5, Y + 1, { size: 6.5, bold: true, color: '#d8b04a', shadow: false }); txt('MORE STAGES UNLOCK SOON', X + 5, Y + 10, { size: 6.5, bold: true, color: '#cfd5b8', shadow: false, maxW: 110 }); txt('قريباً — المراحل الجاية', X + PW - 5, Y + 2, { size: 9, bold: true, align: 'right', color: '#ffe9a8', shadow: false, maxW: 110 }); }
+      else if (n) { txt(`NEXT  ▶  STAGE ${n.id}`, X + 5, Y + 1, { size: 6.5, bold: true, color: '#9ad84a', shadow: false }); txt(n.en, X + 5, Y + 10, { size: 6.5, bold: true, color: '#f2e6c8', shadow: false, maxW: 100 }); txt(n.ar, X + PW - 5, Y + 2, { size: 9, bold: true, align: 'right', color: '#ffe9a8', shadow: false, maxW: 110 }); }
       else txt('CAMPAIGN COMPLETE  ✓  اكتملت الحملة', X + PW / 2, Y + 6, { size: 8, bold: true, align: 'center', color: '#ffe9a8', shadow: false });
       if (Game.campScore) txt(`CAMPAIGN ${fmtN(Game.campScore)}`, X + PW - 5, Y + 12, { size: 6, align: 'right', color: '#cfd5b8', shadow: false });
       const mb = { x: 330, y: 252, w: 50, h: 16 }, mst = uiState(mb, true, false, false); if (!uiBtn(mb, mst)) R(ctx, mb.x, mb.y, mb.w, mb.h, '#4a5238'); txt('MAP', mb.x + mb.w / 2, mb.y + 5, { size: 8, bold: true, align: 'center', color: mst === 'gold' ? '#33210a' : '#f2e6c8', shadow: false }); }
@@ -5830,7 +6127,7 @@ SCENES.MISSION_COMPLETE = {
     R(ctx, 0, 252, W, 18, 'rgba(20,12,8,0.6)');
     if (t > 4.2 && Math.floor(t * 2.2) % 2 === 0) txt('◄ اضغط زر البدء للمتابعة / PRESS START TO CONTINUE ►', W / 2, 256, { size: 10, bold: true, align: 'center', color: '#ffe9a8', maxW: 340 });
     else if (t <= 4.2) txt('…', W / 2, 256, { size: 10, align: 'center', color: '#a68c66' });
-    if (t > 4.2) txt(this.nextSt ? `NEXT STAGE: ${this.nextSt.ar}` : 'FINAL: VICTORY CREDITS ▶', W - 8, 255, { size: 7, align: 'right', color: '#ffe0a0', maxW: 110 });
+    if (t > 4.2) txt(this.nextSt ? (this.nextSt.play ? `NEXT STAGE: ${this.nextSt.ar}` : 'MORE STAGES COMING SOON') : 'FINAL: VICTORY CREDITS ▶', W - 8, 255, { size: 7, align: 'right', color: '#ffe0a0', maxW: 110 });
     txt(`CREDITS 0${Game.mode === 'coop' ? 2 : 1}`, 8, 256, { size: 7, color: '#ffe0a0' });
   },
 };
@@ -6428,7 +6725,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.HS = { SideBoss, StrafePlane, WarVehicle, AlleyBeast, WAR, PRE, Assets, PIN, pinSpr, Settings, SettingsUI, Sky, uiCache, openSettings, nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
+window.HS = { PLX2, ctx, FlakNest, SideBoss, StrafePlane, WarVehicle, AlleyBeast, WAR, PRE, Assets, PIN, pinSpr, Settings, SettingsUI, Sky, uiCache, openSettings, nsArt, NS, nsDraw, alleyBGArt, alleyArt, fxSprites, rrArt, vehArt, VEH_SHEET, pressState, Net, Lobby, Snd, Music, Voice, Game, SCENES, go, setScene, get scene() { return scene; }, get sceneName() { return sceneName; }, get stage() { return currentStage; }, stageArt, ARENA_L: () => ARENA_L, triggerWali: () => scene && scene.wali && triggerWali(scene), startStage };
 })();
 </script>
 </body>
